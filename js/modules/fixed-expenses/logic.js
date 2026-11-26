@@ -1,0 +1,48 @@
+// Logica pura (nessun accesso a DOM o database): facile da testare.
+export const CATEGORIES = ['Casa', 'Utenze', 'Abbonamenti', 'Trasporti', 'Assicurazioni', 'Rate/Finanziamenti', 'Altro'];
+export const CADENCES = { 1: 'Mensile', 2: 'Bimestrale', 3: 'Trimestrale', 12: 'Annuale' };
+const pad = n => String(n).padStart(2, '0');
+export const monthKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const idx = k => { const [y, m] = k.split('-').map(Number); return y * 12 + m - 1; };
+export const addMonths = (k, n) => { const [y, m] = k.split('-').map(Number); return monthKey(new Date(y, m - 1 + n, 1)); };
+const daysIn = k => { const [y, m] = k.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+export const dueDay = (e, k) => Math.min(e.dueDay, daysIn(k));
+const live = (e, k) => e.active && !(e.endMonth && idx(k) > idx(e.endMonth));
+export const isDue = (e, k) => live(e, k) && idx(k) >= idx(e.startMonth) && (idx(k) - idx(e.startMonth)) % e.cadence === 0;
+export const monthlyEquivalent = e => Math.round(e.amount / e.cadence);
+
+export function parseEuro(s) {
+  let t = String(s).replace(/[€\s]/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  const n = Number(t);
+  return Number.isFinite(n) ? Math.round(n * 100) : NaN;
+}
+export const formatEuro = c => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(c / 100);
+
+export function validate(e) {
+  const er = [], mk = /^\d{4}-(0[1-9]|1[0-2])$/;
+  if (!e.name) er.push('Inserisci un nome.');
+  if (!Number.isInteger(e.amount) || e.amount <= 0) er.push('Inserisci un importo maggiore di zero.');
+  if (!Number.isInteger(e.dueDay) || e.dueDay < 1 || e.dueDay > 31) er.push('Il giorno di addebito va da 1 a 31.');
+  if (!CADENCES[e.cadence]) er.push('Scegli una cadenza valida.');
+  if (!mk.test(e.startMonth || '')) er.push('Scegli il primo mese.');
+  if (e.endMonth && (!mk.test(e.endMonth) || e.endMonth < e.startMonth)) er.push('La fine rata non può precedere il primo mese.');
+  return er;
+}
+
+const sum = a => a.reduce((s, i) => s + i.amount, 0);
+export function monthView(expenses, payments, key, today = new Date()) {
+  const paid = new Set(payments.filter(p => p.month === key).map(p => p.expenseId));
+  const cur = monthKey(today), past = idx(key) < idx(cur), now = key === cur;
+  const items = expenses.filter(e => isDue(e, key)).map(e => {
+    const day = dueDay(e, key), p = paid.has(e.id);
+    return { ...e, day, paid: p, overdue: !p && (past || (now && day < today.getDate())),
+      remaining: e.endMonth ? Math.floor((idx(e.endMonth) - idx(key)) / e.cadence) + 1 : null };
+  }).sort((a, b) => a.paid - b.paid || a.day - b.day);
+  const cats = new Map();
+  items.forEach(i => cats.set(i.category, (cats.get(i.category) || 0) + i.amount));
+  const total = sum(items), paidTotal = sum(items.filter(i => i.paid));
+  return { items, total, paidTotal, toPay: total - paidTotal,
+    byCategory: [...cats].map(([category, t]) => ({ category, total: t })).sort((a, b) => b.total - a.total),
+    monthlyAvg: expenses.filter(e => live(e, key)).reduce((s, e) => s + monthlyEquivalent(e), 0) };
+}

@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseEuro, isDue, dueDay, monthView, validate, addMonths, monthlyEquivalent } from '../js/modules/fixed-expenses/logic.js';
+
+const ex = (o = {}) => ({ id: 'a', name: 'Affitto', amount: 50000, category: 'Casa', dueDay: 5, cadence: 1, startMonth: '2026-01', endMonth: null, active: true, ...o });
+
+test('parseEuro: formato italiano', () => {
+  assert.equal(parseEuro('1.234,56 €'), 123456);
+  assert.equal(parseEuro('12,5'), 1250);
+  assert.equal(parseEuro('12.50'), 1250);
+  assert.ok(Number.isNaN(parseEuro('abc')));
+});
+test('addMonths attraversa l\'anno', () => assert.equal(addMonths('2026-12', 1), '2027-01'));
+test('cadenza bimestrale e annuale', () => {
+  const b = ex({ cadence: 2 });
+  assert.ok(isDue(b, '2026-03')); assert.ok(!isDue(b, '2026-04'));
+  const a = ex({ cadence: 12, startMonth: '2026-06' });
+  assert.ok(isDue(a, '2027-06')); assert.ok(!isDue(a, '2027-05'));
+  assert.equal(monthlyEquivalent(ex({ cadence: 12, amount: 12000 })), 1000);
+});
+test('giorno 31 nei mesi corti', () => {
+  assert.equal(dueDay(ex({ dueDay: 31 }), '2026-02'), 28);
+  assert.equal(dueDay(ex({ dueDay: 31 }), '2028-02'), 29);
+});
+test('fine rata e sospensione', () => {
+  const r = ex({ endMonth: '2026-03' });
+  assert.ok(isDue(r, '2026-03')); assert.ok(!isDue(r, '2026-04'));
+  assert.ok(!isDue(ex({ active: false }), '2026-05'));
+});
+test('riepilogo del mese', () => {
+  const list = [ex(), ex({ id: 'b', name: 'Auto', amount: 8000, category: 'Rate/Finanziamenti', dueDay: 20, endMonth: '2026-12' })];
+  const pays = [{ key: 'a|2026-11', expenseId: 'a', month: '2026-11' }];
+  const v = monthView(list, pays, '2026-11', new Date(2026, 10, 10));
+  assert.equal(v.total, 58000); assert.equal(v.paidTotal, 50000); assert.equal(v.toPay, 8000);
+  assert.equal(v.items.find(i => i.id === 'b').remaining, 2);
+  assert.equal(v.items[0].id, 'b');
+  assert.equal(v.byCategory[0].category, 'Casa');
+});
+test('spese scadute', () => {
+  const d = new Date(2026, 10, 10);
+  assert.ok(monthView([ex({ dueDay: 5 })], [], '2026-11', d).items[0].overdue);
+  assert.ok(!monthView([ex({ dueDay: 15 })], [], '2026-11', d).items[0].overdue);
+  assert.ok(monthView([ex()], [], '2026-10', d).items[0].overdue);
+});
+test('validazione', () => {
+  assert.deepEqual(validate(ex()), []);
+  assert.ok(validate(ex({ name: '', amount: 0 })).length >= 2);
+  assert.equal(validate(ex({ endMonth: '2025-12' })).length, 1);
+});
