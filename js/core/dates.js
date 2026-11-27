@@ -1,0 +1,9 @@
+// Date locali come chiavi 'YYYY-MM-DD' (mai toISOString: userebbe UTC e sbaglierebbe giorno).
+export const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+export const WEEKDAYS_FULL = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
+const p = n => String(n).padStart(2, '0');
+export const dateKey = d => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+export const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+export const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate() + n); return dateKey(d); };
+export const weekdayIndex = k => (parseKey(k).getDay() + 6) % 7; // 0 = lunedì
+export const weekStart = k => addDays(k, -weekdayIndex(k));

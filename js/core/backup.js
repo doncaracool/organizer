@@ -1,7 +1,7 @@
 // Formato: { schemaVersion, exportedAt, modules: { <idModulo>: <dati> } }
 export async function exportAll(modules) {
   const data = { schemaVersion: 1, exportedAt: new Date().toISOString(), modules: {} };
-  for (const m of modules) data.modules[m.id] = await m.exportData();
+  for (const m of modules) if (m.exportData) data.modules[m.id] = await m.exportData();
   return data;
 }
 export async function shareOrDownload(data) {
@@ -18,5 +18,5 @@ export async function shareOrDownload(data) {
 export async function importAll(text, modules) {
   let d; try { d = JSON.parse(text); } catch { throw new Error('Il file non è un JSON valido.'); }
   if (d.schemaVersion !== 1 || !d.modules) throw new Error('Il file non è un backup di Organizer.');
-  for (const m of modules) if (d.modules[m.id]) await m.importData(d.modules[m.id]);
+  for (const m of modules) if (m.importData && d.modules[m.id]) await m.importData(d.modules[m.id]);
 }

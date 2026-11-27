@@ -1,12 +1,17 @@
 import { initDb, getMeta, setMeta } from './core/db.js';
 import { exportAll, shareOrDownload, importAll } from './core/backup.js';
 import { openSheet, closeSheet, toast } from './core/ui.js';
+import { startRouter } from './core/router.js';
 import fixedExpenses from './modules/fixed-expenses/index.js';
+import routine from './modules/routine/index.js';
+import placeholders from './modules/placeholders.js';
 
-const modules = [fixedExpenses]; // un nuovo modulo = una cartella in modules/ + una riga qui
+// Ordine = ordine delle schede. Un nuovo modulo = una cartella in modules/ + una riga qui.
+const modules = [fixedExpenses, placeholders[0], routine, placeholders[1], placeholders[2]];
+let show;
 const $ = s => document.querySelector(s);
 const fmt = d => new Date(d).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
-const mountActive = () => modules[0].mount($('#view'));
+const mountActive = () => show();
 
 async function banner() {
   const last = await getMeta('lastBackup');
@@ -34,11 +39,11 @@ async function backupSheet() {
 }
 
 (async () => {
-  await initDb([{ name: 'meta', keyPath: 'k' }, ...modules.flatMap(m => m.stores)]);
+  await initDb([{ name: 'meta', keyPath: 'k' }, ...modules.flatMap(m => m.stores || [])]);
   if (!await getMeta('installedAt')) await setMeta('installedAt', new Date().toISOString());
   $('#app').innerHTML = '<button id="gear" aria-label="Backup dei dati">⚙︎</button><div id="banner"></div><div id="view"></div>';
   $('#gear').onclick = backupSheet;
-  await mountActive();
+  show = startRouter(modules, $('#view'), $('#tabs'));
   banner();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 })();

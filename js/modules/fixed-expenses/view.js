@@ -20,13 +20,13 @@ export async function mount(root) {
       <div class="grow"><b>${esc(i.name)}</b><small>${i.overdue ? 'Scaduta, ' : ''}${esc(meta(i))}</small></div><span class="amt">${formatEuro(i.amount)}</span></li>`;
     const section = (t, a) => a.length ? `<h3>${t}</h3><ul class="list">${a.map(row).join('')}</ul>` : '';
     root.innerHTML = `
-      <section class="hero"><p class="cap">${monthLabel(month)}</p><p class="big">${formatEuro(v.total)}</p>
+      <section class="hero"><div class="mnav"><button data-nav="-1" aria-label="Mese precedente">‹</button><button id="today" class="cap" aria-label="Torna al mese corrente">${monthLabel(month)}</button><button data-nav="1" aria-label="Mese successivo">›</button></div><p class="big">${formatEuro(v.total)}</p>
         <p class="sub">${formatEuro(v.toPay)} da pagare, ${formatEuro(v.paidTotal)} pagati. Media mensile: ${formatEuro(v.monthlyAvg)}</p>
         <div class="bar" aria-hidden="true">${v.byCategory.map(c => `<i style="flex:${c.total};background:${hue(c.category)}"></i>`).join('')}</div>
         <ul class="legend">${v.byCategory.map(c => `<li><s style="background:${hue(c.category)}"></s>${esc(c.category)} ${formatEuro(c.total)}</li>`).join('')}</ul></section>
       ${v.items.length ? section('Da pagare', todo) + section('Pagate', done) : '<p class="empty">Nessuna spesa in questo mese. Tocca + per aggiungerne una.</p>'}
       ${off.length ? `<details><summary>Sospese (${off.length})</summary><ul class="list">${off.map(e => `<li class="row" data-edit="${e.id}"><div class="grow"><b>${esc(e.name)}</b><small>${esc(e.category)}</small></div><span class="amt">${formatEuro(e.amount)}</span></li>`).join('')}</ul></details>` : ''}
-      <nav class="dock"><button data-nav="-1" aria-label="Mese precedente">‹</button><button id="today">Oggi</button><button data-nav="1" aria-label="Mese successivo">›</button><button id="add" class="fab" aria-label="Nuova spesa">+</button></nav>`;
+      <button id="add" class="fab" aria-label="Nuova spesa">+</button>`;
   }
 
   root.onclick = async e => {
