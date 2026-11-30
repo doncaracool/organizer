@@ -73,5 +73,6 @@ summary{color:var(--mu);font-size:15px;font-weight:600;padding:6px 4px;margin-to
 .sheet label{min-width:0}
 .sheet .btn{display:flex;margin:0;font-size:16px}
 .sheet input[type=month],.sheet input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;text-align:left}
-.sheet input::-webkit-date-and-time-value{text-align:left;min-height:1.5em;margin:0}
+.sheet input[type=month],.sheet input[type=time]{display:flex!important;align-items:center;padding-top:0;padding-bottom:0}
+.sheet input::-webkit-date-and-time-value{height:46px;min-height:0;line-height:46px;text-align:left;margin:0}
 .sheet input::-webkit-datetime-edit{padding:0}
