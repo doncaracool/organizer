@@ -1,8 +1,8 @@
 import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
 import * as supplements from '../supplements/repo.js';
-import { WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex } from '../../core/dates.js';
-import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday } from './logic.js';
+import { WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex, monthRange, shiftMonth } from '../../core/dates.js';
+import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation } from './logic.js';
 import { esc, openSheet, closeSheet } from '../../core/ui.js';
 
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
@@ -14,11 +14,36 @@ function weekLabel(ws) {
 
 export async function mount(root) {
   const today = () => dateKey(new Date());
-  let sel = today(), tasks = [], supps = [], checks = new Set(), periods = [];
+  let sel = today(), tasks = [], supps = [], checks = new Set(), periods = [], mode = 'week', rep = today().slice(0, 7);
   const load = async () => { [tasks, supps, checks, periods] = await Promise.all([routine.list(), supplements.list(), repo.listKeys(), repo.listPeriods()]); render(); };
 
+  const seg = () => `<div class="seg">${[['week', 'Settimana'], ['report', 'Resoconto']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div>`;
+  const progressHtml = wk => wk.total
+    ? `<div class="wprog"><div class="wl"><span>Avanzamento settimana</span><b>${wk.pct}%</b></div>
+      <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${wk.pct}"><i style="width:${wk.pct}%"></i></div>
+      <small>${wk.done} di ${wk.total} completate${wk.pct === 100 ? ', settimana perfetta!' : ''}</small></div>`
+    : '<p class="sub">Niente in programma questa settimana.</p>';
+
+  function renderReport() {
+    const ctx = { tasks, supps, checks, periods }, t = today(), { first, last } = monthRange(rep);
+    const m = first <= t ? rangeProgress(ctx, first, last < t ? last : t) : { done: 0, total: 0, days: 0, perfect: 0, pct: 0 };
+    const current = rep === t.slice(0, 7), short = k => fmt(k, { day: 'numeric', month: 'short' });
+    const lbl = w => w.from === w.to ? short(w.from) : `${parseKey(w.from).getDate()}–${short(w.to)}`;
+    root.innerHTML = `<h1 class="ttl">Planning</h1>${seg()}
+      <div class="mnav"><button data-rnav="-1" aria-label="Mese precedente">‹</button><button id="rtoday" class="cap" aria-label="Torna al mese corrente">${fmt(first, { month: 'long', year: 'numeric' })}</button><button data-rnav="1" aria-label="Mese successivo">›</button></div>
+      ${m.total ? `<section class="rep"><p class="big">${m.pct}%</p>
+        <p class="sub">${m.done} di ${m.total} completate${current ? ' fino a oggi' : ''}</p>
+        <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i style="width:${m.pct}%"></i></div>
+        <p class="msg">${motivation(m.pct, m.total, current)}</p>
+        <p class="sub">Giorni perfetti: ${m.perfect} su ${m.days}</p>
+        <h3>Settimane</h3><ul class="list">${monthWeeks(ctx, rep, t).filter(w => w.total).map(w => `<li class="row"><div class="grow"><b>${lbl(w)}</b><div class="prog"><i style="width:${w.pct}%"></i></div></div><span class="amt">${w.pct}%</span></li>`).join('')}</ul></section>`
+        : '<p class="empty">Nessun dato per questo mese: non c\'era nulla in programma oppure il mese non è ancora iniziato.</p>'}`;
+  }
+
   function render() {
+    if (mode === 'report') return renderReport();
     const t = today(), ws = weekStart(sel), future = sel > t, vacNow = isVacation(periods, t);
+    const wk = rangeProgress({ tasks, supps, checks, periods }, ws, addDays(ws, 6));
     const days = [0, 1, 2, 3, 4, 5, 6].map(i => {
       const k = addDays(ws, i), vac = isVacation(periods, k), p = dayPlan(tasks, supps, k, i, vac ? 'vacation' : 'week');
       return { k, i, p, vac, pr: dayProgress(p, checks, k) };
@@ -37,8 +62,8 @@ export async function mount(root) {
     const summary = future ? 'Giorno non ancora arrivato: potrai spuntare da quel giorno.'
       : total ? `${cur.pr.done} di ${total} completate` : '';
     root.innerHTML = `<div class="ttlrow"><h1 class="ttl">Planning</h1><button id="vac" class="vacbtn${vacNow ? ' on' : ''}">${vacNow ? 'Vacanza attiva' : 'Vacanza'}</button></div>
-      <div class="mnav"><button data-nav="-1" aria-label="Settimana precedente">‹</button><button id="today" class="cap" aria-label="Torna a oggi">${weekLabel(ws)}</button><button data-nav="1" aria-label="Settimana successiva">›</button></div>
-      <div class="days">${days.map(d => `<button class="day${d.k === t ? ' today' : ''}${d.vac ? ' vac' : ''}${d.pr.total && d.pr.done === d.pr.total ? ' full' : ''}" data-day="${d.k}" aria-pressed="${d.k === sel}" aria-label="${WEEKDAYS_FULL[d.i]} ${+d.k.slice(8)}">
+      ${seg()}<div class="mnav"><button data-nav="-1" aria-label="Settimana precedente">‹</button><button id="today" class="cap wk" aria-label="Torna a oggi">${weekLabel(ws)}</button><button data-nav="1" aria-label="Settimana successiva">›</button></div>
+      ${progressHtml(wk)}<div class="days">${days.map(d => `<button class="day${d.k === t ? ' today' : ''}${d.vac ? ' vac' : ''}${d.pr.total && d.pr.done === d.pr.total ? ' full' : ''}" data-day="${d.k}" aria-pressed="${d.k === sel}" aria-label="${WEEKDAYS_FULL[d.i]} ${+d.k.slice(8)}">
         <small>${WEEKDAYS[d.i]}</small><b>${+d.k.slice(8)}</b><small>${d.pr.total ? `${d.pr.done}/${d.pr.total}` : '–'}</small></button>`).join('')}</div>
       <h2 class="dayhead">${WEEKDAYS_FULL[cur.i]} ${parseKey(sel).getDate()} ${fmt(sel, { month: 'long' })}</h2>
       <p class="sub">${cur.vac ? 'Modalità vacanza. ' : ''}${summary}</p>${body}`;
@@ -71,6 +96,11 @@ export async function mount(root) {
 
   root.onclick = async e => {
     if (e.target.closest('#vac')) { vacSheet(); return; }
+    const m = e.target.closest('[data-mode],[data-rnav],#rtoday');
+    if (m) {
+      if (m.dataset.mode) mode = m.dataset.mode; else rep = m.dataset.rnav ? shiftMonth(rep, +m.dataset.rnav) : today().slice(0, 7);
+      render(); return;
+    }
     const n = e.target.closest('[data-nav],[data-day],#today');
     if (n) {
       sel = n.dataset.nav ? addDays(sel, 7 * +n.dataset.nav) : n.dataset.day || today();

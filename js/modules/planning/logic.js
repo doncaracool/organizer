@@ -1,6 +1,6 @@
 // Logica pura del planning. `plan` = 'week' (routine ordinaria) o 'vacation' (piano vacanza, M5):
 // gli integratori sono gli stessi in entrambi i casi.
-import { addDays } from '../../core/dates.js';
+import { addDays, weekStart, weekdayIndex, monthRange } from '../../core/dates.js';
 import { planFor } from '../routine/logic.js';
 import { suppsFor, groupByMoment } from '../supplements/logic.js';
 
@@ -37,4 +37,35 @@ export function stopToday(periods, today) {
   for (const p of periods.filter(p => p.start <= today && (!p.end || p.end >= today)))
     if (p.start >= today) out.del.push(p.id); else out.put.push({ ...p, end: addDays(today, -1) });
   return out;
+}
+
+// Avanzamento: percentuale = spunte / elementi previsti (attività + integratori), arrotondata per difetto
+// così il 100% compare solo quando è stato completato tutto.
+export function rangeProgress(ctx, from, to) {
+  let done = 0, total = 0, days = 0, perfect = 0;
+  for (let k = from; k <= to; k = addDays(k, 1)) {
+    const p = dayPlan(ctx.tasks, ctx.supps, k, weekdayIndex(k), isVacation(ctx.periods, k) ? 'vacation' : 'week');
+    const pr = dayProgress(p, ctx.checks, k);
+    done += pr.done; total += pr.total;
+    if (pr.total) { days++; if (pr.done === pr.total) perfect++; }
+  }
+  return { done, total, days, perfect, pct: total ? Math.floor(done * 100 / total) : 0 };
+}
+// Settimane di un mese, ritagliate sul mese e su oggi (il mese conta fino a oggi).
+export function monthWeeks(ctx, mk, today) {
+  const { first, last } = monthRange(mk), end = last < today ? last : today, out = [];
+  if (first > end) return out;
+  for (let ws = weekStart(first); ws <= end; ws = addDays(ws, 7)) {
+    const from = ws < first ? first : ws, we = addDays(ws, 6), to = we > end ? end : we;
+    out.push({ from, to, ...rangeProgress(ctx, from, to) });
+  }
+  return out;
+}
+export function motivation(pct, total, inProgress = false) {
+  if (!total) return 'Ancora nessun dato per questo mese.';
+  if (pct === 100) return inProgress ? 'Tutto completato finora: stai tenendo un ritmo perfetto!' : 'Mese perfetto: hai completato tutto, senza saltare nulla. Complimenti!';
+  if (pct >= 90) return 'Risultato eccellente: sei a un passo dalla perfezione.';
+  if (pct >= 75) return 'Bel lavoro, la costanza si vede. Continua così!';
+  if (pct >= 50) return 'Buon passo: con un piccolo sforzo in più puoi salire ancora.';
+  return 'Si riparte da qui: ogni spunta è un passo avanti.';
 }

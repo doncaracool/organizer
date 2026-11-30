@@ -7,3 +7,5 @@ export const parseKey = k => { const [y, m, d] = k.split('-').map(Number); retur
 export const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate() + n); return dateKey(d); };
 export const weekdayIndex = k => (parseKey(k).getDay() + 6) % 7; // 0 = lunedì
 export const weekStart = k => addDays(k, -weekdayIndex(k));
+export const monthRange = mk => { const [y, m] = mk.split('-').map(Number); return { first: `${mk}-01`, last: dateKey(new Date(y, m, 0)) }; };
+export const shiftMonth = (mk, n) => { const [y, m] = mk.split('-').map(Number); return dateKey(new Date(y, m - 1 + n, 1)).slice(0, 7); };

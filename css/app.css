@@ -76,7 +76,7 @@ summary{color:var(--mu);font-size:15px;font-weight:600;padding:6px 4px;margin-to
 .sheet input[type=month],.sheet input[type=time],.sheet input[type=date]{display:flex!important;align-items:center;padding-top:0;padding-bottom:0}
 .sheet input::-webkit-date-and-time-value{height:46px;min-height:0;line-height:46px;text-align:left;margin:0}
 .sheet input::-webkit-datetime-edit{padding:0}
-.mnav .cap{text-transform:none}
+.mnav .wk{text-transform:none}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:8px 0 4px}
 .day{display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 0;border:0;border-radius:14px;background:var(--sf);color:var(--tx)}
 .day small{font-size:11px;color:var(--mu)}
@@ -93,3 +93,13 @@ summary{color:var(--mu);font-size:15px;font-weight:600;padding:6px 4px;margin-to
 .vacbtn.on{background:var(--ac);border-color:var(--ac);color:var(--bg)}
 .day.vac{box-shadow:inset 0 -3px 0 var(--ac)}
 .day.vac[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--bg)}
+.wprog{margin:12px 0 8px}
+.wl{display:flex;justify-content:space-between;align-items:baseline}
+.wl span{color:var(--mu);font-size:14px}
+.wl b{font-size:22px;font-variant-numeric:tabular-nums}
+.prog{height:10px;border-radius:5px;background:var(--ln);overflow:hidden;margin:6px 0}
+.prog i{display:block;height:100%;border-radius:5px;background:var(--ac);transition:width .3s}
+@media(prefers-reduced-motion:reduce){.prog i{transition:none}}
+.rep .big{margin-top:8px}
+.msg{font-size:19px;font-weight:600;margin:14px 0 6px}
+.rep .grow .prog{margin:8px 0 0}

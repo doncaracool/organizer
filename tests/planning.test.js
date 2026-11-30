@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dayPlan, dayProgress, checkKey, allItems, isVacation, periodState, validatePeriod, stopToday } from '../js/modules/planning/logic.js';
+import { dayPlan, dayProgress, checkKey, allItems, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation } from '../js/modules/planning/logic.js';
 
 const t = (o = {}) => ({ id: 'v1', taskId: 't1', order: 1, plan: 'week', title: 'Palestra', time: '17:00', days: [0, 2], active: true, validFrom: '2026-11-01', validTo: null, ...o });
 const s = (o = {}) => ({ id: 's1', taskId: 's1', order: 1, name: 'Integratore A', dose: '1 capsula', moment: 'colazione', active: true, validFrom: '2026-11-01', validTo: null, ...o });
@@ -56,4 +56,38 @@ test('termina da oggi: chiude a ieri, elimina se parte oggi, ignora i futuri', (
   const r = stopToday(ps, '2026-12-25');
   assert.equal(r.put.length, 1); assert.equal(r.put[0].end, '2026-12-24');
   assert.deepEqual(r.del, ['c']);
+});
+
+const ctx = (checks = [], periods = []) => ({ tasks: [t({ days: [0, 1, 2, 3, 4, 5, 6] }), t({ id: 'v9', taskId: 't9', plan: 'vacation', days: [], title: 'Passeggiata' })], supps: [s()], checks: new Set(checks), periods });
+test('avanzamento settimanale: 100% solo se completo tutto', () => {
+  const week = ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14', '2026-11-15'];
+  const all = week.flatMap(d => [checkKey(d, 'task', 't1'), checkKey(d, 'supp', 's1')]);
+  assert.equal(rangeProgress(ctx(all), '2026-11-09', '2026-11-15').pct, 100);
+  const r = rangeProgress(ctx(all.slice(1)), '2026-11-09', '2026-11-15');
+  assert.equal(r.total, 14); assert.equal(r.done, 13); assert.equal(r.pct, 92); assert.equal(r.perfect, 6);
+  assert.equal(rangeProgress(ctx(), '2026-11-09', '2026-11-15').pct, 0);
+});
+test('percentuale arrotondata per difetto (mai 100% se manca qualcosa)', () => {
+  const week = ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14', '2026-11-15'];
+  const all = week.flatMap(d => [checkKey(d, 'task', 't1'), checkKey(d, 'supp', 's1')]);
+  assert.equal(rangeProgress(ctx(all.slice(1)), '2026-11-09', '2026-11-15').pct, 92);
+  const month = rangeProgress(ctx(all.slice(1)), '2026-11-09', '2026-11-15');
+  assert.ok(month.pct < 100);
+});
+test('avanzamento: nei giorni di vacanza contano le attività del piano vacanza', () => {
+  const periods = [{ id: 'p', start: '2026-11-14', end: '2026-11-15' }];
+  const r = rangeProgress(ctx([checkKey('2026-11-14', 'task', 't1'), checkKey('2026-11-14', 'task', 't9')], periods), '2026-11-14', '2026-11-15');
+  assert.equal(r.total, 4); assert.equal(r.done, 1);
+});
+test('settimane del mese ritagliate sul mese e su oggi', () => {
+  const w = monthWeeks(ctx(), '2026-11', '2026-11-18').map(x => [x.from, x.to]);
+  assert.deepEqual(w, [['2026-11-01', '2026-11-01'], ['2026-11-02', '2026-11-08'], ['2026-11-09', '2026-11-15'], ['2026-11-16', '2026-11-18']]);
+  assert.equal(monthWeeks(ctx(), '2026-12', '2026-11-18').length, 0);
+});
+test('messaggi motivazionali a soglie', () => {
+  const m = p => motivation(p, 10);
+  assert.equal(new Set([m(100), m(95), m(80), m(60), m(30)]).size, 5);
+  assert.equal(m(90), m(99)); assert.equal(m(75), m(89)); assert.equal(m(50), m(74)); assert.equal(m(0), m(49));
+  assert.notEqual(motivation(100, 10, true), motivation(100, 10, false));
+  assert.equal(motivation(0, 0), 'Ancora nessun dato per questo mese.');
 });
