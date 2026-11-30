@@ -72,8 +72,8 @@ summary{color:var(--mu);font-size:15px;font-weight:600;padding:6px 4px;margin-to
 .lnk{border:0;background:none;color:var(--ac);font-weight:600;padding:4px 8px}
 .sheet label{min-width:0}
 .sheet .btn{display:flex;margin:0;font-size:16px}
-.sheet input[type=month],.sheet input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;text-align:left}
-.sheet input[type=month],.sheet input[type=time]{display:flex!important;align-items:center;padding-top:0;padding-bottom:0}
+.sheet input[type=month],.sheet input[type=time],.sheet input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;text-align:left}
+.sheet input[type=month],.sheet input[type=time],.sheet input[type=date]{display:flex!important;align-items:center;padding-top:0;padding-bottom:0}
 .sheet input::-webkit-date-and-time-value{height:46px;min-height:0;line-height:46px;text-align:left;margin:0}
 .sheet input::-webkit-datetime-edit{padding:0}
 .mnav .cap{text-transform:none}
@@ -88,3 +88,8 @@ summary{color:var(--mu);font-size:15px;font-weight:600;padding:6px 4px;margin-to
 .dayhead{margin:20px 0 2px}
 .row.done b{text-decoration:line-through}
 .chk:disabled{opacity:.4}
+.ttlrow{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.vacbtn{height:38px;margin-bottom:12px;padding:0 14px;border-radius:19px;border:1px solid var(--ln);background:var(--sf);font-size:14px;font-weight:600}
+.vacbtn.on{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+.day.vac{box-shadow:inset 0 -3px 0 var(--ac)}
+.day.vac[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--bg)}
