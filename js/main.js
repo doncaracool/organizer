@@ -6,10 +6,10 @@ import fixedExpenses from './modules/fixed-expenses/index.js';
 import routine from './modules/routine/index.js';
 import supplements from './modules/supplements/index.js';
 import planning from './modules/planning/index.js';
-import placeholders from './modules/placeholders.js';
+import todo from './modules/todo/index.js';
 
 // Ordine = ordine delle schede. Un nuovo modulo = una cartella in modules/ + una riga qui.
-const modules = [fixedExpenses, planning, routine, supplements, placeholders[0]];
+const modules = [fixedExpenses, planning, routine, supplements, todo];
 let show;
 const $ = s => document.querySelector(s);
 const fmt = d => new Date(d).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
