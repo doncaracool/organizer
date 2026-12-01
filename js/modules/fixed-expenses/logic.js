@@ -74,3 +74,8 @@ export function groupByCategory(items) {
   return [...map].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]))
     .map(([category, list]) => ({ category, items: list, total: list.reduce((s, i) => s + i.amount, 0) }));
 }
+
+// Spunta "pagata": come il versato del Bilancio, si segna solo nel mese corrente e nei passati.
+// In un mese futuro si può solo annullare una spunta già presente (dati di versioni precedenti).
+export const isFutureMonth = (mk, current = monthKey()) => mk > current;
+export const canTogglePaid = (mk, paid, current = monthKey()) => !isFutureMonth(mk, current) || paid;

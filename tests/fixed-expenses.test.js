@@ -47,3 +47,12 @@ test('validazione', () => {
   assert.ok(validate(ex({ name: '', amount: 0 })).length >= 2);
   assert.equal(validate(ex({ endMonth: '2025-12' })).length, 1);
 });
+
+import { isFutureMonth, canTogglePaid } from '../js/modules/fixed-expenses/logic.js';
+test('spunta pagata: mese corrente e passati sì, futuri no (salvo annullare)', () => {
+  assert.ok(canTogglePaid('2026-12', false, '2026-12'));
+  assert.ok(canTogglePaid('2026-03', true, '2026-12'));
+  assert.ok(!canTogglePaid('2027-01', false, '2026-12'));
+  assert.ok(canTogglePaid('2027-01', true, '2026-12'));
+  assert.ok(isFutureMonth('2027-01', '2026-12')); assert.ok(!isFutureMonth('2026-12', '2026-12'));
+});

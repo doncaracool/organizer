@@ -1,5 +1,5 @@
 import * as repo from './repo.js';
-import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory } from './logic.js';
+import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory, isFutureMonth, canTogglePaid } from './logic.js';
 import { openSheet, closeSheet, sheetAction, toast, errorText, esc } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { computeMonth, spendableOf } from './budget.js';
@@ -37,11 +37,17 @@ export async function mount(root) {
     const pcts = percentShares(v.byCategory.map(c => c.total)), ending = endingSoon(expenses, month);
     const meta = (i, cat = true) => [`giorno ${i.day}`, cat ? i.category : '', i.cadence > 1 ? CADENCES[i.cadence].toLowerCase() : '',
       i.remaining == null ? '' : i.remaining === 1 ? 'ultima rata' : `${i.remaining} rate rimaste`].filter(Boolean).join(', ');
-    const row = (i, cat = true) => `<li class="row${i.overdue ? ' late' : ''}${i.paid ? ' done' : ''}" data-edit="${i.id}">
-      <button class="chk${i.paid ? ' on' : ''}" data-pay="${i.id}" aria-label="${i.paid ? 'Segna da pagare' : 'Segna pagata'}: ${esc(i.name)}">${i.paid ? '✓' : ''}</button>
-      <div class="grow"><b>${esc(i.name)}</b><small>${i.overdue ? 'Scaduta, ' : ''}${esc(meta(i, cat))}</small></div><span class="amt">${formatEuro(i.amount)}</span></li>`;
+    // Mesi futuri: cerchio disattivato ed etichetta "Prevista", come il versato nel Bilancio.
+    const future = isFutureMonth(month);
+    const row = (i, cat = true) => {
+      const can = canTogglePaid(month, i.paid);
+      return `<li class="row${i.overdue ? ' late' : ''}${i.paid ? ' done' : ''}" data-edit="${i.id}">
+      <button class="chk${i.paid ? ' on' : ''}"${can ? ` data-pay="${i.id}"` : ' disabled'} aria-label="${!can ? 'Mese futuro, non ancora pagabile' : i.paid ? 'Segna da pagare' : 'Segna pagata'}: ${esc(i.name)}">${i.paid ? '✓' : ''}</button>
+      <div class="grow"><b>${esc(i.name)}</b><small>${i.overdue ? 'Scaduta, ' : ''}${esc(meta(i, cat))}</small></div>
+      ${future && !i.paid ? `<span class="amt col"><span>${formatEuro(i.amount)}</span><span class="pill">Prevista</span></span>` : `<span class="amt">${formatEuro(i.amount)}</span>`}</li>`;
+    };
     // Da pagare: sottogruppi per categoria con subtotale; Pagate in una sezione a scomparsa.
-    const todoHtml = todo.length ? `<h3>Da pagare</h3>${groupByCategory(todo).map(g => `<h4 class="cathead"><s style="background:${hue(g.category)}"></s><span>${esc(g.category)}</span><b>${formatEuro(g.total)}</b></h4><ul class="list">${g.items.map(i => row(i, false)).join('')}</ul>`).join('')}`
+    const todoHtml = todo.length ? `<h3>${future ? 'In programma' : 'Da pagare'}</h3>${groupByCategory(todo).map(g => `<h4 class="cathead"><s style="background:${hue(g.category)}"></s><span>${esc(g.category)}</span><b>${formatEuro(g.total)}</b></h4><ul class="list">${g.items.map(i => row(i, false)).join('')}</ul>`).join('')}`
       : v.items.length ? '<p class="allpaid">Tutto pagato questo mese.</p>' : '';
     const doneHtml = done.length ? `<details class="paid"><summary>Pagate (${done.length}), ${formatEuro(v.paidTotal)}</summary><ul class="list">${done.map(i => row(i)).join('')}</ul></details>` : '';
     const spend = bal.hasIncome && month === monthKey() && !bal.over ? spendableOf(bal).amount : null;
@@ -53,7 +59,7 @@ export async function mount(root) {
       <p class="sub">${ending.items.length > 1 ? `Dopo l'ultima si liberano in tutto ${formatEuro(ending.total)} al mese.` : `Dopo l'ultima rata si liberano ${formatEuro(ending.total)} al mese.`}</p>` : '';
     root.innerHTML = `
       ${seg()}<section class="hero"><div class="mnav"><button data-nav="-1" aria-label="Mese precedente">‹</button><button id="today" class="cap" aria-label="Torna al mese corrente">${monthLabel(month)}</button><button data-nav="1" aria-label="Mese successivo">›</button></div><p class="big">${formatEuro(v.total)}</p>
-        <p class="sub">${formatEuro(v.toPay)} da pagare, ${formatEuro(v.paidTotal)} pagati. Media mensile: ${formatEuro(v.monthlyAvg)}</p>${bal.hasIncome ? `<p class="sub"><button class="lnk lk" data-mode="bilancio">Rimane ${formatEuro(bal.residual)}</button> dopo le spese fisse</p>` : ''}${spend !== null ? `<p class="spendline" data-mode="bilancio">Spendibile liberamente questo mese <b>${formatEuro(spend)}</b></p>` : ''}
+        <p class="sub">${future ? `Mese futuro: le spese si potranno segnare pagate da ${monthLabel(month)}.` : `${formatEuro(v.toPay)} da pagare, ${formatEuro(v.paidTotal)} pagati.`} Media mensile: ${formatEuro(v.monthlyAvg)}</p>${bal.hasIncome ? `<p class="sub"><button class="lnk lk" data-mode="bilancio">Rimane ${formatEuro(bal.residual)}</button> dopo le spese fisse</p>` : ''}${spend !== null ? `<p class="spendline" data-mode="bilancio">Spendibile liberamente questo mese <b>${formatEuro(spend)}</b></p>` : ''}
         <div class="bar" aria-hidden="true">${v.byCategory.map(c => `<i style="flex:${c.total};background:${hue(c.category)}"></i>`).join('')}</div>
         ${cats}</section>
       ${v.items.length ? todoHtml + doneHtml : '<p class="empty">Nessuna spesa in questo mese. Tocca + per aggiungerne una.</p>'}
@@ -76,7 +82,11 @@ export async function mount(root) {
   async function act(el) {
     const d = el.dataset;
     if (d.dep) return toggleDeposit(bstate, d.dep, load);
-    if (d.pay) { await repo.setPaid(d.pay, month, !isPaid(d.pay)); return load(); }
+    if (d.pay) {
+      if (!canTogglePaid(month, isPaid(d.pay))) return; // difesa: niente spunte nei mesi futuri
+      await repo.setPaid(d.pay, month, !isPaid(d.pay));
+      return load();
+    }
     if (d.mode) return go({ mode: d.mode }, true);
     if (d.goto) return go({ month: d.goto, mode: 'bilancio' }, true);
     if (d.acc) return go({ accMode: d.acc });
