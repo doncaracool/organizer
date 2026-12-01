@@ -15,7 +15,7 @@ const s = (o = {}) => ({
 
 test('bilancio: lo spendibile viene prima del residuo dopo le spese fisse', () => {
   const h = balanceHtml(s());
-  assert.ok(h.indexOf('Spendibile liberamente') < h.indexOf('Rimane dopo le spese fisse'));
+  assert.ok(h.indexOf('Spendibile liberamente') < h.indexOf('Rimane dopo le spese'));
 });
 test('bilancio: la scheda spendibile è in sola lettura', () => {
   const card = balanceHtml(s()).match(/<div class="spend[^>]*>/)[0];
@@ -52,4 +52,12 @@ test('accumulo: tutte le voci modificabili, compresa "Il resto" e le sospese', (
   const sosp = { id: 'b3', taskId: 'b3', order: 3, name: 'Auto', mode: 'amount', value: 5000, active: false, validFrom: '2026-01-01', validTo: null };
   const h = balanceHtml(s({ buckets: [...s().buckets, sosp] })), acc = h.split('<h3>Accumulo</h3>')[1];
   for (const id of ['b1', 'b2', 'b3']) assert.ok(acc.includes(`data-bucket="${id}"`), id);
+});
+test('bilancio: spendibile e rimane sono effettivi (solo spunte)', () => {
+  const pays = [{ key: `e|${mk}`, expenseId: 'e', month: mk }];
+  const h0 = balanceHtml(s()), h1 = balanceHtml(s({ payments: pays, deposits: [{ key: `b1|${mk}`, taskId: 'b1', month: mk, amount: 20000 }] }));
+  const card = h => h.match(/<div class="spend[\s\S]*?<\/div>/)[0];
+  assert.ok(card(h0).includes('2000,00')); // nulla spuntato: tutto disponibile
+  assert.ok(card(h1).includes('1000,00')); // 2000 − 800 pagati − 200 versati
+  assert.ok(/Rimane dopo le spese pagate/.test(h1));
 });

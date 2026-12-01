@@ -175,3 +175,22 @@ html{touch-action:manipulation}
 .chev{flex:none;color:var(--mu);font-size:24px;line-height:1;margin-left:2px}
 .ver{margin:14px 0 0;font-size:12px;text-align:center}
 .btn:disabled{opacity:.6}
+/* Anno: 5 colonne compatte su iPhone; versato per voce */
+.yt.y5{font-size:13px;table-layout:fixed}
+.yt.y5 th,.yt.y5 td{padding-left:4px;padding-right:4px}
+.yt.y5 th:first-child,.yt.y5 td:first-child{width:46px;padding-left:12px}
+.yt.y5 th:last-child,.yt.y5 td:last-child{padding-right:12px}
+.yt.y5 th{font-size:11px}
+.spend b.neg{color:var(--late)}
+.vlist{display:flex;flex-direction:column;gap:8px}
+details.vv{background:var(--sf);border-radius:16px;padding:0 16px}
+details.vv summary{display:flex;align-items:center;gap:10px;min-height:52px;margin:0;padding:0;color:var(--tx);font-size:15px;font-weight:600;list-style:none;cursor:pointer}
+details.vv summary::-webkit-details-marker{display:none}
+details.vv summary span{flex:1}
+details.vv summary b{font-variant-numeric:tabular-nums}
+details.vv summary::after{content:'›';color:var(--mu);font-size:22px;transition:transform .15s}
+details.vv[open] summary::after{transform:rotate(90deg)}
+.vgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;padding:4px 0 14px;font-size:13px;font-variant-numeric:tabular-nums}
+.vgrid span{display:flex;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;background:var(--bg)}
+.vgrid em{font-style:normal;color:var(--mu)}
+.vgrid .none{color:var(--mu)}

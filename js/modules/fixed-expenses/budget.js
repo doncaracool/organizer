@@ -163,3 +163,41 @@ export function goalStatus(series, deposits, taskId, goal, start, mk) {
   }
   return { state: 'never', month: null, done };
 }
+
+// ---- Consuntivo: contano solo le spunte ("Pagata" sulle spese, "Versato" sulle voci) ----
+// Il piano (quote, previsto) resta come riferimento; disponibilità e resoconti usano solo ciò che è spuntato.
+// s = { expenses, payments, income, buckets, extras, deposits }
+export function actualMonth(s, mk) {
+  const plan = computeMonth(s, mk), v = monthView(s.expenses, s.payments || [], mk);
+  const deps = (s.deposits || []).filter(d => d.month === mk), done = new Set(deps.map(d => d.taskId));
+  const income = plan.hasIncome ? plan.totalIncome : 0, deposited = sum(deps);
+  const sp = plan.hasIncome ? spendableOf(plan) : null;
+  return {
+    mk, plan, hasIncome: plan.hasIncome, income,
+    expenses: v.total, paid: v.paidTotal, toPay: v.toPay,
+    deposited, toDeposit: sp ? sum(sp.saves.filter(r => !done.has(r.taskId))) : 0,
+    rimane: income - v.paidTotal,                    // entrate − spese pagate
+    spendable: income - v.paidTotal - deposited,     // entrate − spese pagate − versamenti spuntati
+    plannedRimane: income - v.total,                 // se si paga tutto il previsto
+    plannedSpendable: income - v.total - (sp ? sp.savesTotal : 0) // se si paga e si versa tutto
+  };
+}
+// Anno: consuntivo dei mesi fino a `current` (incluso). I mesi futuri non hanno spunte: restano fuori dai totali.
+export function yearActual(s, yr, current) {
+  const rows = [], byBucket = {};
+  const tot = { income: 0, paid: 0, deposited: 0, spendable: 0, months: 0 };
+  for (let i = 1; i <= 12; i++) {
+    const mk = `${yr}-${String(i).padStart(2, '0')}`;
+    if (mk > current) { rows.push({ mk, future: true, income: computeMonth(s, mk).totalIncome || 0 }); continue; }
+    const a = actualMonth(s, mk), active = a.hasIncome || a.paid > 0 || a.deposited > 0;
+    rows.push({ ...a, future: false, active });
+    if (!active) continue;
+    tot.income += a.income; tot.paid += a.paid; tot.deposited += a.deposited; tot.spendable += a.spendable; tot.months++;
+  }
+  for (const d of s.deposits || []) {
+    if (d.month.slice(0, 4) !== String(yr) || d.month > current) continue;
+    const b = byBucket[d.taskId] || (byBucket[d.taskId] = { total: 0, months: {} });
+    b.total += d.amount; b.months[d.month] = (b.months[d.month] || 0) + d.amount;
+  }
+  return { rows, tot, byBucket };
+}

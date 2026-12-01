@@ -1,6 +1,6 @@
 // Viste "Bilancio" e "Anno" del modulo Spese: solo HTML, i calcoli stanno in budget.js.
 import { monthView, formatEuro, monthKey, addMonths } from './logic.js';
-import { computeMonth, monthSeries, accumulate, depositsSum, spendableOf, goalStatus, latestOf, startOf, currentOf, formatPercent } from './budget.js';
+import { computeMonth, monthSeries, accumulate, depositsSum, spendableOf, goalStatus, latestOf, startOf, currentOf, formatPercent, actualMonth, yearActual } from './budget.js';
 import { currentVersions } from '../../core/versions.js';
 import { esc } from '../../core/ui.js';
 
@@ -75,6 +75,8 @@ function accumulationHtml(s) {
 export function balanceHtml(s) {
   const m = computeMonth(s, s.month), v = monthView(s.expenses, s.payments, s.month);
   const cur = monthKey(), isCur = s.month === cur, future = s.month > cur;
+  // Consuntivo del mese: scalano solo le spese spuntate "Pagata" e le quote spuntate "Versato".
+  const a = actualMonth(s, s.month);
   const head = nav(1, monthName(s.month));
   if (!m.hasIncome) {
     return `${head}<p class="empty">Per questo mese non ci sono entrate: imposta lo stipendio o aggiungi un'entrata extra.</p>
@@ -88,7 +90,9 @@ export function balanceHtml(s) {
       ${m.extras.length ? `<li class="row tot"><div class="grow"><b>Totale entrate</b></div><span class="amt">${formatEuro(m.totalIncome)}</span></li>` : ''}
     </ul>
     <button class="lnk" data-addx="1">Aggiungi entrata extra</button>
-    <ul class="list gap"><li class="row"><div class="grow"><b>Spese fisse del mese</b><small>media mensile ${formatEuro(v.monthlyAvg)}</small></div><span class="amt">−${formatEuro(m.expenses)}</span></li></ul>`;
+    <ul class="list gap">${future
+      ? `<li class="row"><div class="grow"><b>Spese fisse previste</b><small>media mensile ${formatEuro(v.monthlyAvg)}</small></div><span class="amt">−${formatEuro(m.expenses)}</span></li>`
+      : `<li class="row"><div class="grow"><b>Spese fisse pagate</b><small class="wrap">${a.toPay ? `previste ${formatEuro(a.expenses)}, ancora da pagare ${formatEuro(a.toPay)}` : 'tutte pagate'}</small></div><span class="amt">−${formatEuro(a.paid)}</span></li>`}</ul>`;
 
   // Ripartizione: le voci risparmio hanno la spunta "Versato"; il resto confluisce nello spendibile.
   const sp = spendableOf(m), deps = new Map(s.deposits.filter(d => d.month === s.month).map(d => [d.taskId, d]));
@@ -110,11 +114,18 @@ export function balanceHtml(s) {
     ? `<p class="sub">Versato ${formatEuro(paidTotal)} di ${formatEuro(sp.savesTotal)}, ${doneSaves.length} ${doneSaves.length === 1 ? 'voce' : 'voci'} su ${sp.saves.length}.</p>
       <p class="sub">Tocca una voce per segnarla versata o annullare. Le voci si modificano dall'Accumulo.</p>` : '';
 
-  const spend = m.over
-    ? `<div class="spend bad"><p>Assegnato in eccesso</p><b>${formatEuro(m.over)}</b><small>Le voci superano il residuo: riduci una quota.</small></div>`
-    : `<div class="spend${isCur ? '' : ' mute'}" role="status">
-        <p>${isCur ? 'Spendibile liberamente questo mese' : `Non assegnato a ${monthName(s.month)}`}</p><b>${formatEuro(sp.amount)}</b>
-        ${sp.rest ? `<small>Comprende la voce "${esc(sp.rest.name)}".</small>` : `<small>Residuo non assegnato a nessuna voce di risparmio.</small>`}</div>`;
+  const open = [a.toPay ? `da pagare ${formatEuro(a.toPay)}` : '', a.toDeposit ? `da versare ${formatEuro(a.toDeposit)}` : ''].filter(Boolean).join(', ');
+  const spend = future
+    ? `<div class="spend mute" role="status"><p>Spendibile previsto a ${monthName(s.month)}</p><b class="${a.plannedSpendable < 0 ? 'neg' : ''}">${formatEuro(a.plannedSpendable)}</b>
+        <small>Mese futuro: diventa reale man mano che spunti spese e versamenti.</small></div>`
+    : `<div class="spend${isCur ? '' : ' mute'}${a.spendable < 0 ? ' bad' : ''}" role="status">
+        <p>${isCur ? 'Spendibile liberamente questo mese' : `Spendibile liberamente a ${monthName(s.month)}`}</p><b>${formatEuro(a.spendable)}</b>
+        <small>${open ? `Ancora aperti: ${open}. Pagando e versando tutto resterebbero ${formatEuro(a.plannedSpendable)}.` : 'Spese pagate e quote versate: questo è il disponibile reale.'}</small></div>`;
+  const rimane = future
+    ? `<section class="rem"><p class="sub">Rimane dopo le spese fisse (previsto)</p><p class="big${a.plannedRimane < 0 ? ' neg' : ''}">${formatEuro(a.plannedRimane)}</p></section>`
+    : `<section class="rem"><p class="sub">Rimane dopo le spese pagate</p><p class="big${a.rimane < 0 ? ' neg' : ''}">${formatEuro(a.rimane)}</p>
+        ${a.toPay ? `<p class="sub">Pagando anche le spese aperte: ${formatEuro(a.plannedRimane)}</p>` : ''}</section>`;
+  const over = m.over ? `<p class="sub neg">Le quote superano il residuo previsto di ${formatEuro(m.over)}: riduci una quota.</p>` : '';
   const warn = m.residual < 0 ? `<p class="sub neg">Le spese fisse superano le entrate di ${formatEuro(-m.residual)}.</p>`
     : m.deficit ? `<p class="sub neg">Le spese fisse superano le entrate non destinate di ${formatEuro(m.deficit)}: le quote del residuo sono a zero.</p>` : '';
   const note = m.directedTotal && m.rows.some(r => r.mode === 'percent') ? `<p class="sub">Le percentuali valgono sul residuo senza le entrate già destinate (${formatEuro(Math.max(m.distributable, 0))}).</p>` : '';
@@ -122,10 +133,11 @@ export function balanceHtml(s) {
 
   return `${head}
     ${spend}
-    <section class="rem"><p class="sub">Rimane dopo le spese fisse</p><p class="big${m.residual < 0 ? ' neg' : ''}">${formatEuro(m.residual)}</p></section>
+    ${rimane}
     <h3>Entrate</h3>${income}
     <h3>Ripartizione del residuo</h3>
-    ${segs ? `<div class="bar" aria-hidden="true">${segs}</div>` : ''}${warn}
+    <p class="sub">Quote del piano mensile: scalano dal disponibile solo quando le spunti come versate.</p>
+    ${segs ? `<div class="bar" aria-hidden="true">${segs}</div>` : ''}${warn}${over}
     ${m.percentOver ? `<p class="sub neg">Le percentuali superano il 100% (${formatPercent(m.percentSum)}).</p>` : ''}
     ${sp.saves.length ? `<ul class="list">${sp.saves.map(saveRow).join('')}</ul>${depSummary}${note}`
       : '<p class="sub">Nessuna voce di risparmio: tocca + per crearne una, ad esempio un fondo emergenza.</p>'}
@@ -135,22 +147,30 @@ export function balanceHtml(s) {
     <button id="addb" class="fab" aria-label="Nuova voce di destinazione">+</button>`;
 }
 
-// Vista Anno: 12 mesi con entrate, spese fisse e residuo. Tocca un mese per aprirne il bilancio.
+// Vista Anno: consuntivo reale mese per mese (solo spunte) e versato per voce. Tocca un mese per aprirne il bilancio.
 export function yearHtml(s) {
-  const yr = s.month.slice(0, 4), cur = monthKey(), series = monthSeries(s, `${yr}-01`, `${yr}-12`);
-  const withInc = series.filter(m => m.hasIncome);
-  const tIn = withInc.reduce((a, m) => a + m.totalIncome, 0), tExp = series.reduce((a, m) => a + m.expenses, 0);
-  const tRem = withInc.reduce((a, m) => a + m.residual, 0);
+  const yr = s.month.slice(0, 4), cur = monthKey(), y = yearActual(s, yr, cur), t = y.tot;
   const label = mk => date(mk).toLocaleDateString('it-IT', { month: 'short' });
-  const rows = series.map(m => `<tr data-goto="${m.mk}" class="${m.mk === cur ? 'cur' : ''}${m.hasIncome ? '' : ' none'}">
-      <td>${label(m.mk)}</td><td>${m.hasIncome ? euro0(m.totalIncome) : '–'}</td><td>${euro0(m.expenses)}</td>
-      <td class="${m.hasIncome && m.residual < 0 ? 'neg' : ''}">${m.hasIncome ? euro0(m.residual) : '–'}</td></tr>`).join('');
+  const cell = (n, neg = false) => `<td class="${neg && n < 0 ? 'neg' : ''}">${euro0(n)}</td>`;
+  const rows = y.rows.map(r => r.future
+    ? `<tr data-goto="${r.mk}" class="none"><td>${label(r.mk)}</td><td>${r.income ? euro0(r.income) : '–'}</td><td>–</td><td>–</td><td>–</td></tr>`
+    : r.active
+      ? `<tr data-goto="${r.mk}" class="${r.mk === cur ? 'cur' : ''}"><td>${label(r.mk)}</td>${cell(r.income)}${cell(r.paid)}${cell(r.deposited)}${cell(r.spendable, true)}</tr>`
+      : `<tr data-goto="${r.mk}" class="none"><td>${label(r.mk)}</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>`).join('');
+  // Versato reale per voce: totale dell'anno e dettaglio dei mesi (si apre con un tocco).
+  const ids = Object.keys(y.byBucket).sort((a, b) => (latestOf(s.buckets, a)?.order ?? 0) - (latestOf(s.buckets, b)?.order ?? 0));
+  const months = Array.from({ length: 12 }, (_, i) => `${yr}-${String(i + 1).padStart(2, '0')}`);
+  const perBucket = ids.length ? `<h3>Versato per voce</h3><div class="vlist">${ids.map(id => {
+    const b = y.byBucket[id], name = latestOf(s.buckets, id)?.name || 'Voce eliminata';
+    return `<details class="vv"><summary><span>${esc(name)}</span><b>${formatEuro(b.total)}</b></summary>
+      <div class="vgrid">${months.map(mk => `<span class="${b.months[mk] ? '' : 'none'}"><em>${label(mk)}</em>${b.months[mk] ? euro0(b.months[mk]) : '–'}</span>`).join('')}</div></details>`;
+  }).join('')}</div>` : '';
   return `${nav(12, yr)}
-    <section class="rem"><p class="sub">Rimane nell'anno</p><p class="big${tRem < 0 ? ' neg' : ''}">${formatEuro(tRem)}</p>
-      <p class="sub">Entrate ${formatEuro(tIn)}, spese fisse ${formatEuro(tExp)}</p></section>
-    <table class="yt"><thead><tr><th scope="col">Mese</th><th scope="col">Entrate</th><th scope="col">Spese</th><th scope="col">Rimane</th></tr></thead>
+    <section class="rem"><p class="sub">Spendibile liberamente reale nell'anno</p><p class="big${t.spendable < 0 ? ' neg' : ''}">${formatEuro(t.spendable)}</p>
+      <p class="sub">Entrate ${formatEuro(t.income)}, spese pagate ${formatEuro(t.paid)}, versato ${formatEuro(t.deposited)}.</p></section>
+    <table class="yt y5"><thead><tr><th scope="col">Mese</th><th scope="col">Entrate</th><th scope="col">Pagate</th><th scope="col">Versato</th><th scope="col">Libero</th></tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><td>Totale</td><td>${euro0(tIn)}</td><td>${euro0(tExp)}</td><td class="${tRem < 0 ? 'neg' : ''}">${euro0(tRem)}</td></tr></tfoot></table>
-    <p class="sub">Importi arrotondati all'euro. Tocca un mese per aprirne il bilancio.${withInc.length < 12 ? ` "Rimane" somma solo i mesi con entrate (${withInc.length} di 12).` : ''}</p>`;
+      <tfoot><tr><td>Totale</td>${cell(t.income)}${cell(t.paid)}${cell(t.deposited)}${cell(t.spendable, true)}</tr></tfoot></table>
+    <p class="sub">Contano solo le spese spuntate come pagate e le quote spuntate come versate. "Libero" = entrate − pagate − versato. Importi arrotondati all'euro${yr === cur.slice(0, 4) ? '; i mesi futuri mostrano solo le entrate previste' : ''}. Tocca un mese per aprirne il bilancio.</p>
+    ${perBucket}`;
 }
-

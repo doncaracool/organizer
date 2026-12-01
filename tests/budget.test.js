@@ -201,3 +201,38 @@ test('spese raggruppate per categoria nell\'ordine fisso', () => {
   assert.deepEqual(g.map(x => x.category), ['Casa', 'Abbonamenti', 'Rate/Finanziamenti', 'Hobby']);
   assert.equal(g[0].total, 500); assert.deepEqual(g[0].items.map(i => i.id), ['b', 'd']);
 });
+
+// ---- Consuntivo: contano solo le spunte ----
+import { actualMonth, yearActual } from '../js/modules/fixed-expenses/budget.js';
+const pay = (id, month) => ({ key: `${id}|${month}`, expenseId: id, month });
+test('consuntivo del mese: senza spunte la disponibilità è tutta lì', () => {
+  const a = actualMonth(st(), '2026-06');
+  assert.equal(a.income, 200000); assert.equal(a.paid, 0); assert.equal(a.toPay, 80000); assert.equal(a.deposited, 0);
+  assert.equal(a.rimane, 200000); assert.equal(a.spendable, 200000);
+  assert.equal(a.plannedRimane, 120000); assert.equal(a.plannedSpendable, 100000); assert.equal(a.toDeposit, 20000);
+});
+test('consuntivo del mese: scalano solo spese pagate e versamenti spuntati', () => {
+  const a = actualMonth(st({ payments: [pay('e1', '2026-06')], deposits: [dep('b1', '2026-06', 15000)] }), '2026-06');
+  assert.equal(a.paid, 80000); assert.equal(a.rimane, 120000); assert.equal(a.deposited, 15000); assert.equal(a.spendable, 105000);
+  assert.equal(a.toDeposit, 0);
+  // pagando e versando tutto il previsto, l'effettivo coincide con lo spendibile del piano
+  const b = actualMonth(st({ payments: [pay('e1', '2026-06')], deposits: [dep('b1', '2026-06', 20000)] }), '2026-06');
+  assert.equal(b.spendable, b.plannedSpendable); assert.equal(b.spendable, spendableOf(computeMonth(st(), '2026-06')).amount);
+});
+test('consuntivo del mese: una spesa saltata resta disponibile', () => {
+  const a = actualMonth(st({ expenses: [exp(), exp({ id: 'e2', amount: 5000 })], payments: [pay('e1', '2026-06')] }), '2026-06');
+  assert.equal(a.paid, 80000); assert.equal(a.toPay, 5000); assert.equal(a.spendable, 120000);
+});
+test('consuntivo dell\'anno: solo mesi fino a oggi, versato per voce mese per mese', () => {
+  const s = st({ payments: [pay('e1', '2026-01'), pay('e1', '2026-02')], deposits: [dep('b1', '2026-01', 20000), dep('b1', '2026-03', 10000), dep('b1', '2026-12', 20000)] });
+  const y = yearActual(s, 2026, '2026-03');
+  assert.equal(y.rows.length, 12); assert.equal(y.rows.filter(r => r.future).length, 9);
+  assert.equal(y.tot.months, 3); assert.equal(y.tot.income, 600000); assert.equal(y.tot.paid, 160000); assert.equal(y.tot.deposited, 30000);
+  assert.equal(y.tot.spendable, 600000 - 160000 - 30000);
+  assert.deepEqual(y.byBucket.b1, { total: 30000, months: { '2026-01': 20000, '2026-03': 10000 } });
+  assert.equal(y.rows[11].income, 200000); // il futuro mostra solo le entrate previste
+});
+test('consuntivo dell\'anno: mesi senza entrate né spunte non contano', () => {
+  const y = yearActual(st({ income: [inc({ validFrom: '2026-03-01' })] }), 2026, '2026-04');
+  assert.equal(y.tot.months, 2); assert.equal(y.rows[0].active, false);
+});

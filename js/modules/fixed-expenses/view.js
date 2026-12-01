@@ -2,7 +2,7 @@ import * as repo from './repo.js';
 import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory, isFutureMonth, canTogglePaid } from './logic.js';
 import { openSheet, closeSheet, sheetAction, toast, errorText, esc } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
-import { computeMonth, spendableOf } from './budget.js';
+import { actualMonth } from './budget.js';
 import { balanceHtml, yearHtml, monthShort } from './budget-view.js';
 import { incomeForm, bucketForm, extraForm, toggleDeposit } from './budget-forms.js';
 
@@ -31,7 +31,7 @@ export async function mount(root) {
   function render() {
     if (mode === 'bilancio') { root.innerHTML = seg() + balanceHtml(bstate()); return; }
     if (mode === 'anno') { root.innerHTML = seg() + yearHtml(bstate()); return; }
-    const bal = computeMonth(bstate(), month);
+    const act = actualMonth(bstate(), month); // consuntivo: solo spese pagate e versamenti spuntati
     const v = monthView(expenses, payments, month);
     const todo = v.items.filter(i => !i.paid), done = v.items.filter(i => i.paid), off = expenses.filter(e => !e.active);
     const pcts = percentShares(v.byCategory.map(c => c.total)), ending = endingSoon(expenses, month);
@@ -50,7 +50,6 @@ export async function mount(root) {
     const todoHtml = todo.length ? `<h3>${future ? 'In programma' : 'Da pagare'}</h3>${groupByCategory(todo).map(g => `<h4 class="cathead"><s style="background:${hue(g.category)}"></s><span>${esc(g.category)}</span><b>${formatEuro(g.total)}</b></h4><ul class="list">${g.items.map(i => row(i, false)).join('')}</ul>`).join('')}`
       : v.items.length ? '<p class="allpaid">Tutto pagato questo mese.</p>' : '';
     const doneHtml = done.length ? `<details class="paid"><summary>Pagate (${done.length}), ${formatEuro(v.paidTotal)}</summary><ul class="list">${done.map(i => row(i)).join('')}</ul></details>` : '';
-    const spend = bal.hasIncome && month === monthKey() && !bal.over ? spendableOf(bal).amount : null;
     // Riepilogo per categoria: peso di ogni categoria sul totale del mese (percentuali che sommano 100).
     const cats = v.byCategory.length ? `<ul class="cats">${v.byCategory.map((c, i) => `<li><s style="background:${hue(c.category)}"></s><span>${esc(c.category)}</span><b>${formatEuro(c.total)}</b><em>${pcts[i]} %</em></li>`).join('')}</ul>` : '';
     // Rate che terminano nei prossimi 12 mesi: quanto si libera al mese dopo l'ultima.
@@ -59,7 +58,10 @@ export async function mount(root) {
       <p class="sub">${ending.items.length > 1 ? `Dopo l'ultima si liberano in tutto ${formatEuro(ending.total)} al mese.` : `Dopo l'ultima rata si liberano ${formatEuro(ending.total)} al mese.`}</p>` : '';
     root.innerHTML = `
       ${seg()}<section class="hero"><div class="mnav"><button data-nav="-1" aria-label="Mese precedente">‹</button><button id="today" class="cap" aria-label="Torna al mese corrente">${monthLabel(month)}</button><button data-nav="1" aria-label="Mese successivo">›</button></div><p class="big">${formatEuro(v.total)}</p>
-        <p class="sub">${future ? `Mese futuro: le spese si potranno segnare pagate da ${monthLabel(month)}.` : `${formatEuro(v.toPay)} da pagare, ${formatEuro(v.paidTotal)} pagati.`} Media mensile: ${formatEuro(v.monthlyAvg)}</p>${bal.hasIncome ? `<p class="sub"><button class="lnk lk" data-mode="bilancio">Rimane ${formatEuro(bal.residual)}</button> dopo le spese fisse</p>` : ''}${spend !== null ? `<p class="spendline" data-mode="bilancio">Spendibile liberamente questo mese <b>${formatEuro(spend)}</b></p>` : ''}
+        <p class="sub">${future ? `Mese futuro: le spese si potranno segnare pagate da ${monthLabel(month)}.` : `${formatEuro(v.toPay)} da pagare, ${formatEuro(v.paidTotal)} pagati.`} Media mensile: ${formatEuro(v.monthlyAvg)}</p>${act.hasIncome ? (future
+          ? `<p class="sub"><button class="lnk lk" data-mode="bilancio">Rimane ${formatEuro(act.plannedRimane)}</button> previsto dopo le spese fisse</p>`
+          : `<p class="sub"><button class="lnk lk" data-mode="bilancio">Rimane ${formatEuro(act.rimane)}</button> dopo le spese pagate</p>
+             <p class="spendline" data-mode="bilancio">Spendibile liberamente ${month === monthKey() ? 'questo mese' : 'nel mese'} <b class="${act.spendable < 0 ? 'neg' : ''}">${formatEuro(act.spendable)}</b></p>`) : ''}
         <div class="bar" aria-hidden="true">${v.byCategory.map(c => `<i style="flex:${c.total};background:${hue(c.category)}"></i>`).join('')}</div>
         ${cats}</section>
       ${v.items.length ? todoHtml + doneHtml : '<p class="empty">Nessuna spesa in questo mese. Tocca + per aggiungerne una.</p>'}
