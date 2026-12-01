@@ -28,7 +28,10 @@ function extrasList(s) {
 
 function accumulationHtml(s) {
   const ids = [...new Set(s.buckets.map(b => b.taskId))].filter(id => isSaving(s.buckets, id));
-  if (!ids.length) return '';
+  const rests = currentVersions(s.buckets).filter(b => b.mode === 'rest' && b.active);
+  const restRows = rests.map(b => `<li class="row" data-bucket="${b.taskId}"><div class="grow"><b>${esc(b.name)}</b><small class="wrap">il resto: confluisce nello spendibile liberamente</small></div><span class="amt col">${pill('Spendibile')}</span></li>`).join('');
+  const hint = '<p class="sub">Tocca una voce per modificarne quota, obiettivo o decorrenza.</p>';
+  if (!ids.length) return restRows ? `<h3>Accumulo</h3><ul class="list">${restRows}</ul>${hint}` : '';
   const yr = s.month.slice(0, 4), jan = `${yr}-01`, dec = `${yr}-12`;
   const starts = Object.fromEntries(ids.map(id => [id, startOf(s.buckets, id)]));
   const earliest = Object.values(starts).sort()[0];
@@ -42,7 +45,7 @@ function accumulationHtml(s) {
   const active = new Set(currentVersions(s.buckets).filter(b => b.active).map(b => b.taskId));
   const shown = ids.filter(id => active.has(id) || plan.byBucket[id] || paid.byBucket[id])
     .sort((a, b) => latestOf(s.buckets, a).order - latestOf(s.buckets, b).order);
-  if (!shown.length) return '';
+  if (!shown.length) return restRows ? `<h3>Accumulo</h3><ul class="list">${restRows}</ul>${hint}` : '';
   // Totali solo sulle voci risparmio ("Il resto" è lo spendibile, non un accumulo).
   const tot = o => ids.reduce((a, id) => a + (o.byBucket[id] || 0), 0);
 
@@ -63,7 +66,7 @@ function accumulationHtml(s) {
   };
   return `<h3>Accumulo</h3>
     <div class="seg">${[['year', 'Da gennaio'], ['start', 'Dalla decorrenza']].map(([k, n]) => `<button data-acc="${k}" aria-pressed="${k === s.accMode}">${n}</button>`).join('')}</div>
-    <ul class="list">${shown.map(row).join('')}</ul>
+    <ul class="list">${shown.map(row).join('')}${restRows}</ul>${hint}
     <p class="sub">Fino a ${monthName(s.month)}: versato ${formatEuro(tot(paid))}, previsto ${formatEuro(tot(plan))}. A fine ${yr} previsti ${formatEuro(tot(fy))}.${plan.skipped ? ` ${plan.skipped === 1 ? 'Un mese' : `${plan.skipped} mesi`} senza entrate non ${plan.skipped === 1 ? 'dà' : 'danno'} quote.` : ''}</p>
     ${anyGoal ? '<p class="sub">Gli obiettivi contano il versato dalla decorrenza della voce. Raggiunto il traguardo, l\'accumulo continua.</p>' : ''}`;
 }
@@ -96,8 +99,8 @@ export function balanceHtml(s) {
     const details = [modeLabel(r), r.direct ? `più ${formatEuro(r.direct)} da entrate extra` : '', d && d.amount !== r.amount ? `previsto ora ${formatEuro(r.amount)}` : ''].filter(Boolean).join(', ');
     const amount = d ? d.amount : r.amount;
     const state = future ? pill('Previsto') : d ? pill('Versato', 'ok') : pill('Da versare');
-    return `<li class="row${d ? ' done-dep' : ''}" data-bucket="${r.taskId}">
-      <button class="chk${d ? ' on' : ''}" data-dep="${r.taskId}"${canCheck ? '' : ' disabled'} aria-label="${d ? 'Annulla versamento' : 'Segna versato'}: ${esc(r.name)}">${d ? '✓' : ''}</button>
+    return `<li class="row${d ? ' done-dep' : ''}${canCheck ? ' tap' : ''}"${canCheck ? ` data-dep="${r.taskId}"` : ''}>
+      <button class="chk${d ? ' on' : ''}"${canCheck ? ` data-dep="${r.taskId}"` : ' disabled'} aria-label="${d ? 'Annulla versamento' : 'Segna versato'}: ${esc(r.name)}">${d ? '✓' : ''}</button>
       <div class="grow"><b><s class="dot" style="background:${hue(i)}"></s>${esc(r.name)}</b><small class="wrap">${details}</small></div>
       ${future ? `<span class="amt col"><span>${formatEuro(amount)}</span>${state}</span>`
         : `<button class="amtbtn" data-depamt="${r.taskId}" aria-label="Importo versato per ${esc(r.name)}"><span class="amt">${formatEuro(amount)}</span>${state}</button>`}</li>`;
@@ -105,7 +108,8 @@ export function balanceHtml(s) {
   const doneSaves = sp.saves.filter(r => deps.has(r.taskId));
   const paidTotal = doneSaves.reduce((a, r) => a + deps.get(r.taskId).amount, 0);
   const depSummary = sp.saves.length && !future
-    ? `<p class="sub">Versato ${formatEuro(paidTotal)} di ${formatEuro(sp.savesTotal)}, ${doneSaves.length} ${doneSaves.length === 1 ? 'voce' : 'voci'} su ${sp.saves.length}.</p>` : '';
+    ? `<p class="sub">Versato ${formatEuro(paidTotal)} di ${formatEuro(sp.savesTotal)}, ${doneSaves.length} ${doneSaves.length === 1 ? 'voce' : 'voci'} su ${sp.saves.length}.</p>
+      <p class="sub">Tocca una voce per segnarla versata, l'importo per indicare un versamento diverso. Le voci si modificano dall'Accumulo.</p>` : '';
 
   const spend = m.over
     ? `<div class="spend bad"><p>Assegnato in eccesso</p><b>${formatEuro(m.over)}</b><small>Le voci superano il residuo: riduci una quota.</small></div>`

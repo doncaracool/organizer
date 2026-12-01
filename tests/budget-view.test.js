@@ -32,3 +32,18 @@ test('accumulo: obiettivo non raggiunto mantiene previsto e avanzamento', () => 
   const row = acc.match(/<li class="row" data-bucket="b1">[\s\S]*?<\/li>/)[0];
   assert.ok(/previsto/.test(row)); assert.ok(/progressbar/.test(row));
 });
+
+test('ripartizione: le righe delle voci servono solo al versato', () => {
+  const rip = balanceHtml(s()).split('<h3>Ripartizione del residuo</h3>')[1].split('<h3>Accumulo</h3>')[0];
+  const row = rip.match(/<li class="row[^"]*"[^>]*>[\s\S]*?<\/li>/)[0];
+  assert.ok(!/data-bucket/.test(row)); assert.ok(/data-dep="b1"/.test(row)); assert.ok(/data-depamt="b1"/.test(row));
+});
+test('accumulo: tutte le voci, anche "Il resto", si modificano da qui', () => {
+  const acc = balanceHtml(s()).split('<h3>Accumulo</h3>')[1];
+  assert.ok(/data-bucket="b1"/.test(acc)); assert.ok(/data-bucket="b2"/.test(acc));
+});
+test('mese futuro: niente spunta sulle righe della ripartizione', () => {
+  const [y, m] = mk.split('-').map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  const rip = balanceHtml(s({ month: next })).split('<h3>Ripartizione del residuo</h3>')[1].split('<h3>Accumulo</h3>')[0];
+  assert.ok(!/data-dep=|data-depamt=/.test(rip));
+});

@@ -168,3 +168,4 @@ details.paid summary{font-variant-numeric:tabular-nums}
 .reached .btn{height:44px;font-size:14px}
 .mnav+.spend{margin-top:6px}
 .spend+.rem{padding-top:4px}
+.row.tap{cursor:pointer}
