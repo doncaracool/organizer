@@ -1,45 +1,63 @@
 import * as repo from './repo.js';
-import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro } from './logic.js';
+import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon } from './logic.js';
 import { openSheet, closeSheet, esc } from '../../core/ui.js';
-import { incomeFor } from './budget.js';
-import { balanceHtml, incomeForm, bucketForm } from './budget-view.js';
+import { computeMonth } from './budget.js';
+import { balanceHtml, yearHtml, monthShort } from './budget-view.js';
+import { incomeForm, bucketForm, extraForm } from './budget-forms.js';
 
 const hue = c => `hsl(${(CATEGORIES.indexOf(c) + 1) * 47 + 150} 55% 48%)`;
 const monthLabel = k => { const [y, m] = k.split('-'); return new Date(y, m - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); };
+const VIEWS = [['spese', 'Spese fisse'], ['bilancio', 'Bilancio'], ['anno', 'Anno']];
 
 export async function mount(root) {
-  let month = monthKey(), expenses = [], payments = [], income = [], buckets = [], mode = 'spese';
+  let month = monthKey(), expenses = [], payments = [], income = [], buckets = [], extras = [], mode = 'spese', accMode = 'year';
   const isPaid = id => payments.some(p => p.key === `${id}|${month}`);
-  const bstate = () => ({ month, expenses, payments, income, buckets });
-  const seg = () => `<div class="segwrap"><div class="seg">${[['spese', 'Spese fisse'], ['bilancio', 'Bilancio']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div></div>`;
-  const load = async () => { [expenses, payments, income, buckets] = await Promise.all([repo.listExpenses(), repo.listPayments(), repo.listIncome(), repo.listBuckets()]); render(); };
+  const bstate = () => ({ month, expenses, payments, income, buckets, extras, accMode });
+  const seg = () => `<div class="segwrap"><div class="seg">${VIEWS.map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div></div>`;
+  const load = async () => {
+    [expenses, payments, income, buckets, extras] = await Promise.all([repo.listExpenses(), repo.listPayments(), repo.listIncome(), repo.listBuckets(), repo.listExtras()]);
+    render();
+  };
 
   function render() {
     if (mode === 'bilancio') { root.innerHTML = seg() + balanceHtml(bstate()); return; }
-    const inc = incomeFor(income, month);
+    if (mode === 'anno') { root.innerHTML = seg() + yearHtml(bstate()); return; }
+    const bal = computeMonth(bstate(), month);
     const v = monthView(expenses, payments, month);
     const todo = v.items.filter(i => !i.paid), done = v.items.filter(i => i.paid), off = expenses.filter(e => !e.active);
+    const pcts = percentShares(v.byCategory.map(c => c.total)), ending = endingSoon(expenses, month);
     const meta = i => [`giorno ${i.day}`, i.category, i.cadence > 1 ? CADENCES[i.cadence].toLowerCase() : '',
       i.remaining == null ? '' : i.remaining === 1 ? 'ultima rata' : `${i.remaining} rate rimaste`].filter(Boolean).join(', ');
     const row = i => `<li class="row${i.overdue ? ' late' : ''}${i.paid ? ' done' : ''}" data-edit="${i.id}">
       <button class="chk${i.paid ? ' on' : ''}" data-pay="${i.id}" aria-label="${i.paid ? 'Segna da pagare' : 'Segna pagata'}: ${esc(i.name)}">${i.paid ? '✓' : ''}</button>
       <div class="grow"><b>${esc(i.name)}</b><small>${i.overdue ? 'Scaduta, ' : ''}${esc(meta(i))}</small></div><span class="amt">${formatEuro(i.amount)}</span></li>`;
     const section = (t, a) => a.length ? `<h3>${t}</h3><ul class="list">${a.map(row).join('')}</ul>` : '';
+    // Riepilogo per categoria: peso di ogni categoria sul totale del mese (percentuali che sommano 100).
+    const cats = v.byCategory.length ? `<ul class="cats">${v.byCategory.map((c, i) => `<li><s style="background:${hue(c.category)}"></s><span>${esc(c.category)}</span><b>${formatEuro(c.total)}</b><em>${pcts[i]} %</em></li>`).join('')}</ul>` : '';
+    // Rate che terminano nei prossimi 12 mesi: quanto si libera al mese dopo l'ultima.
+    const endingHtml = ending.items.length ? `<h3>Rate in chiusura nei prossimi 12 mesi</h3>
+      <ul class="list">${ending.items.map(e => `<li class="row" data-edit="${e.id}"><div class="grow"><b>${esc(e.name)}</b><small>ultima rata a ${monthShort(e.endMonth)}${e.cadence > 1 ? ', equivalente mensile' : ''}</small></div><span class="amt pos">+${formatEuro(e.monthly)}/mese</span></li>`).join('')}</ul>
+      <p class="sub">${ending.items.length > 1 ? `Dopo l'ultima si liberano in tutto ${formatEuro(ending.total)} al mese.` : `Dopo l'ultima rata si liberano ${formatEuro(ending.total)} al mese.`}</p>` : '';
     root.innerHTML = `
       ${seg()}<section class="hero"><div class="mnav"><button data-nav="-1" aria-label="Mese precedente">‹</button><button id="today" class="cap" aria-label="Torna al mese corrente">${monthLabel(month)}</button><button data-nav="1" aria-label="Mese successivo">›</button></div><p class="big">${formatEuro(v.total)}</p>
-        <p class="sub">${formatEuro(v.toPay)} da pagare, ${formatEuro(v.paidTotal)} pagati. Media mensile: ${formatEuro(v.monthlyAvg)}</p>${inc ? `<p class="sub"><button class="lnk lk" data-mode="bilancio">Rimane ${formatEuro(inc.amount - v.total)}</button> dopo le spese fisse</p>` : ''}
+        <p class="sub">${formatEuro(v.toPay)} da pagare, ${formatEuro(v.paidTotal)} pagati. Media mensile: ${formatEuro(v.monthlyAvg)}</p>${bal.hasIncome ? `<p class="sub"><button class="lnk lk" data-mode="bilancio">Rimane ${formatEuro(bal.residual)}</button> dopo le spese fisse</p>` : ''}
         <div class="bar" aria-hidden="true">${v.byCategory.map(c => `<i style="flex:${c.total};background:${hue(c.category)}"></i>`).join('')}</div>
-        <ul class="legend">${v.byCategory.map(c => `<li><s style="background:${hue(c.category)}"></s>${esc(c.category)} ${formatEuro(c.total)}</li>`).join('')}</ul></section>
+        ${cats}</section>
       ${v.items.length ? section('Da pagare', todo) + section('Pagate', done) : '<p class="empty">Nessuna spesa in questo mese. Tocca + per aggiungerne una.</p>'}
+      ${endingHtml}
       ${off.length ? `<details><summary>Sospese (${off.length})</summary><ul class="list">${off.map(e => `<li class="row" data-edit="${e.id}"><div class="grow"><b>${esc(e.name)}</b><small>${esc(e.category)}</small></div><span class="amt">${formatEuro(e.amount)}</span></li>`).join('')}</ul></details>` : ''}
       <button id="add" class="fab" aria-label="Nuova spesa">+</button>`;
   }
 
   root.onclick = async e => {
-    const b = e.target.closest('[data-mode],[data-income],[data-bucket],#addb');
+    const b = e.target.closest('[data-mode],[data-income],[data-bucket],#addb,[data-extra],[data-addx],[data-acc],[data-goto]');
     if (b) {
-      if (b.dataset.mode) { mode = b.dataset.mode; render(); }
+      if (b.dataset.mode) { mode = b.dataset.mode; render(); window.scrollTo(0, 0); }
+      else if (b.dataset.goto) { month = b.dataset.goto; mode = 'bilancio'; render(); window.scrollTo(0, 0); }
+      else if (b.dataset.acc) { accMode = b.dataset.acc; render(); }
       else if (b.dataset.income) incomeForm(bstate, load);
+      else if (b.dataset.extra) extraForm(bstate, b.dataset.extra, load);
+      else if (b.dataset.addx) extraForm(bstate, undefined, load);
       else if (b.id === 'addb') bucketForm(bstate, undefined, load);
       else bucketForm(bstate, b.dataset.bucket, load);
       return;

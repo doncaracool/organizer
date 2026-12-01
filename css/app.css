@@ -113,3 +113,28 @@ details .lnk{margin-top:8px}
 .lk{font-size:inherit;padding:0 2px;font-weight:700}
 .rem{padding:8px 0 14px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;text-decoration:none}
+/* Spese: riepilogo per categoria, rate in chiusura, bilancio, vista Anno */
+.cats{list-style:none;padding:0;margin:6px 0 0}
+.cats li{display:grid;grid-template-columns:10px minmax(0,1fr) auto 3.4em;gap:10px;align-items:center;padding:8px 0;font-size:14px;border-bottom:1px solid var(--ln)}
+.cats li:last-child{border:0}
+.cats s{width:10px;height:10px;border-radius:50%}
+.cats span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cats b{font-weight:600;font-variant-numeric:tabular-nums}
+.cats em{font-style:normal;color:var(--mu);text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:var(--ac)}
+.row.tot b,.row.tot .amt{font-weight:700}
+.list.gap{margin-top:12px}
+.lnk[data-addx]{display:inline-block;min-height:44px;margin-top:2px}
+.grow .prog{margin:8px 0 4px}
+.seg+.list{margin-top:8px}
+.yt{width:100%;border-collapse:separate;border-spacing:0;background:var(--sf);border-radius:20px;overflow:hidden;font-size:14px;font-variant-numeric:tabular-nums;margin-top:6px}
+.yt th{font-size:12px;color:var(--mu);font-weight:600;text-align:right;padding:12px 10px 6px}
+.yt td{text-align:right;padding:13px 10px;border-top:1px solid var(--ln);white-space:nowrap}
+.yt th:first-child,.yt td:first-child{text-align:left;padding-left:16px}
+.yt th:last-child,.yt td:last-child{padding-right:16px}
+.yt tbody tr{cursor:pointer}
+.yt tr.cur td:first-child{color:var(--ac);font-weight:700}
+.yt tr.none td{color:var(--mu)}
+.yt tfoot td{font-weight:700}
+.yt td.neg{color:var(--late)}
+.grow small.wrap{white-space:normal;overflow:visible}

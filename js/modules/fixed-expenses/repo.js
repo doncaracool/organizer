@@ -1,10 +1,12 @@
 import * as db from '../../core/db.js';
-const E = 'fixedExpenses.expenses', P = 'fixedExpenses.payments', I = 'fixedExpenses.income', B = 'fixedExpenses.buckets';
-export const stores = [{ name: E, keyPath: 'id' }, { name: P, keyPath: 'key' }, { name: I, keyPath: 'id' }, { name: B, keyPath: 'id' }];
+// Archivi del modulo. Aggiungerne uno fa salire la versione del database e lo crea all'avvio (migrazione automatica).
+const E = 'fixedExpenses.expenses', P = 'fixedExpenses.payments', I = 'fixedExpenses.income', B = 'fixedExpenses.buckets', X = 'fixedExpenses.extras';
+export const stores = [{ name: E, keyPath: 'id' }, { name: P, keyPath: 'key' }, { name: I, keyPath: 'id' }, { name: B, keyPath: 'id' }, { name: X, keyPath: 'id' }];
 export const listExpenses = () => db.getAll(E);
 export const listPayments = () => db.getAll(P);
 export const listIncome = () => db.getAll(I);
 export const listBuckets = () => db.getAll(B);
+export const listExtras = () => db.getAll(X);
 export const saveExpense = e => db.put(E, e);
 export async function removeExpense(id) {
   await db.del(E, id);
@@ -19,9 +21,13 @@ async function apply(store, { put = [], del = [] }) {
 }
 export const applyIncome = ops => apply(I, ops);
 export const applyBuckets = ops => apply(B, ops);
-export const exportData = async () => ({ expenses: await listExpenses(), payments: await listPayments(), income: await listIncome(), buckets: await listBuckets() });
+export const applyExtras = ops => apply(X, ops);
+export const exportData = async () => ({
+  expenses: await listExpenses(), payments: await listPayments(), income: await listIncome(), buckets: await listBuckets(), extras: await listExtras()
+});
+// Import: sostituisce tutto il modulo. I backup precedenti senza "extras" (o senza stipendio/voci) restano validi.
 export async function importData(d) {
-  for (const s of [E, P, I, B]) await db.clear(s);
+  for (const s of [E, P, I, B, X]) await db.clear(s);
   await db.bulkPut(E, d.expenses || []); await db.bulkPut(P, d.payments || []);
-  await db.bulkPut(I, d.income || []); await db.bulkPut(B, d.buckets || []);
+  await db.bulkPut(I, d.income || []); await db.bulkPut(B, d.buckets || []); await db.bulkPut(X, d.extras || []);
 }

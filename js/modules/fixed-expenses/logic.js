@@ -46,3 +46,22 @@ export function monthView(expenses, payments, key, today = new Date()) {
     byCategory: [...cats].map(([category, t]) => ({ category, total: t })).sort((a, b) => b.total - a.total),
     monthlyAvg: expenses.filter(e => live(e, key)).reduce((s, e) => s + monthlyEquivalent(e), 0) };
 }
+
+// Percentuali intere che sommano sempre 100 (metodo dei resti maggiori).
+export function percentShares(values) {
+  const total = values.reduce((s, v) => s + v, 0);
+  if (!total) return values.map(() => 0);
+  const raw = values.map(v => v * 100 / total), out = raw.map(Math.floor);
+  const missing = 100 - out.reduce((s, v) => s + v, 0);
+  raw.map((r, i) => [r - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, missing).forEach(([, i]) => { out[i]++; });
+  return out;
+}
+// Rate con ultima scadenza nei prossimi `months` mesi (mese corrente incluso) e quanto liberano al mese.
+export function endingSoon(expenses, mk, months = 12) {
+  const last = addMonths(mk, months - 1);
+  const items = expenses
+    .filter(e => e.active && e.endMonth && e.endMonth >= mk && e.endMonth <= last && e.startMonth <= e.endMonth)
+    .map(e => ({ ...e, monthly: monthlyEquivalent(e) }))
+    .sort((a, b) => a.endMonth.localeCompare(b.endMonth) || a.name.localeCompare(b.name));
+  return { items, total: items.reduce((s, e) => s + e.monthly, 0) };
+}
