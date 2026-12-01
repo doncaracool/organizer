@@ -10,3 +10,25 @@ export function editVersion(current, next, today) {
 }
 export const endVersion = (current, today) => current.validFrom === today
   ? { del: [current.id] } : { put: [{ ...current, validTo: addDays(today, -1) }] };
+
+// Riparazione dati: se una voce ha più versioni "aperte" (validTo vuoto), ad esempio per un doppio tocco
+// su Salva in una versione precedente dell'app, tiene la più recente e chiude o elimina le altre.
+export function repairVersions(vs) {
+  const groups = new Map();
+  for (const v of vs) if (!v.validTo) {
+    const k = v.taskId ?? v.id;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(v);
+  }
+  const put = [], del = [];
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => b.validFrom.localeCompare(a.validFrom) || String(b.id).localeCompare(String(a.id)));
+    const keep = list[0];
+    for (const v of list.slice(1)) {
+      if (v.validFrom < keep.validFrom) put.push({ ...v, validTo: addDays(keep.validFrom, -1) });
+      else del.push(v.id);
+    }
+  }
+  return { put, del };
+}

@@ -29,7 +29,7 @@ function extrasList(s) {
 function accumulationHtml(s) {
   const ids = [...new Set(s.buckets.map(b => b.taskId))].filter(id => isSaving(s.buckets, id));
   const rests = currentVersions(s.buckets).filter(b => b.mode === 'rest' && b.active);
-  const restRows = rests.map(b => `<li class="row" data-bucket="${b.taskId}"><div class="grow"><b>${esc(b.name)}</b><small class="wrap">il resto: confluisce nello spendibile liberamente</small></div><span class="amt col">${pill('Spendibile')}</span></li>`).join('');
+  const restRows = rests.map(b => `<li class="row" data-bucket="${b.taskId}" role="button"><div class="grow"><b>${esc(b.name)}</b><small class="wrap">il resto: confluisce nello spendibile liberamente</small></div><span class="amt col">${pill('Spendibile')}</span><span class="chev" aria-hidden="true">›</span></li>`).join('');
   const hint = '<p class="sub">Tocca una voce per modificarne quota, obiettivo o decorrenza.</p>';
   if (!ids.length) return restRows ? `<h3>Accumulo</h3><ul class="list">${restRows}</ul>${hint}` : '';
   const yr = s.month.slice(0, 4), jan = `${yr}-01`, dec = `${yr}-12`;
@@ -61,8 +61,8 @@ function accumulationHtml(s) {
         : `<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
           <small class="wrap">Obiettivo ${formatEuro(goal)}: versato ${pct}%, ${g.state === 'future' ? `previsto a ${monthShort(g.month)}` : 'non raggiunto entro 10 anni con le quote attuali'}</small>`;
     }
-    return `<li class="row"${editable ? ` data-bucket="${id}"` : ''}><div class="grow"><b>${esc(b.name)}</b>${sub}${goalHtml}</div>
-      <span class="amt col"><span>${formatEuro(paid.byBucket[id] || 0)}</span><small>versato</small></span></li>`;
+    return `<li class="row"${editable ? ` data-bucket="${id}" role="button"` : ''}><div class="grow"><b>${esc(b.name)}</b>${sub}${goalHtml}</div>
+      <span class="amt col"><span>${formatEuro(paid.byBucket[id] || 0)}</span><small>versato</small></span>${editable ? '<span class="chev" aria-hidden="true">›</span>' : ''}</li>`;
   };
   return `<h3>Accumulo</h3>
     <div class="seg">${[['year', 'Da gennaio'], ['start', 'Dalla decorrenza']].map(([k, n]) => `<button data-acc="${k}" aria-pressed="${k === s.accMode}">${n}</button>`).join('')}</div>

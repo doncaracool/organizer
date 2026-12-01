@@ -46,3 +46,23 @@ test('validazione ed etichetta giorni', () => {
   assert.equal(daysLabel([0, 2]), 'Lun, Mer');
   assert.equal(daysLabel([0, 1, 2, 3, 4, 5, 6]), 'Ogni giorno');
 });
+
+import { repairVersions } from '../js/core/versions.js';
+test('riparazione: versioni aperte duplicate', () => {
+  const a = v({ id: 'a', validFrom: '2026-11-01' }), b = v({ id: 'b', validFrom: '2026-11-10' }), c = v({ id: 'c', validFrom: '2026-11-10' });
+  const r = repairVersions([a, b, c, v({ id: 'z', taskId: 'altro' })]);
+  assert.deepEqual(r.put.map(x => [x.id, x.validTo]), [['a', '2026-11-09']]);
+  assert.deepEqual(r.del, ['b']);
+  assert.deepEqual(repairVersions([a, v({ id: 'old', validTo: '2026-10-31' })]), { put: [], del: [] });
+});
+test('versione app allineata alla cache del service worker', async () => {
+  const { APP_VERSION } = await import('../js/core/version.js');
+  const { readFileSync } = await import('node:fs');
+  assert.ok(readFileSync(new URL('../sw.js', import.meta.url), 'utf8').includes(`'organizer-v${APP_VERSION}'`));
+});
+test('service worker: ogni modulo dell\'app è in cache offline', async () => {
+  const { readFileSync, readdirSync, statSync } = await import('node:fs');
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const walk = d => readdirSync(new URL(d, import.meta.url)).flatMap(f => statSync(new URL(d + f, import.meta.url)).isDirectory() ? walk(d + f + '/') : [d + f]);
+  for (const f of walk('../js/')) assert.ok(sw.includes(`'${f.slice(3)}'`), f);
+});

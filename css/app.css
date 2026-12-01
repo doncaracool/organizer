@@ -168,3 +168,10 @@ details.paid summary{font-variant-numeric:tabular-nums}
 .mnav+.spend{margin-top:6px}
 .spend+.rem{padding-top:4px}
 .row.tap{cursor:pointer}
+/* Tocchi affidabili su iOS: niente zoom al doppio tocco, puntatore esplicito sugli elementi attivi */
+html{touch-action:manipulation}
+[hidden]{display:none!important}
+[data-bucket],[data-edit],[data-extra],[data-income],[data-dep],[data-pay],[data-goto],[data-mode],[data-acc],[data-addx]{cursor:pointer;-webkit-user-select:none;user-select:none}
+.chev{flex:none;color:var(--mu);font-size:24px;line-height:1;margin-left:2px}
+.ver{margin:14px 0 0;font-size:12px;text-align:center}
+.btn:disabled{opacity:.6}

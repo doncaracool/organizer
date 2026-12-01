@@ -24,12 +24,12 @@ test('bilancio: la scheda spendibile è in sola lettura', () => {
 test('accumulo: obiettivo raggiunto mostra solo l\'etichetta e il versato', () => {
   const deps = ['2026-01', '2026-02', '2026-03'].map(m => ({ key: `b1|${m}`, taskId: 'b1', month: m, amount: 20000 }));
   const acc = balanceHtml(s({ deposits: deps })).split('<h3>Accumulo</h3>')[1];
-  const row = acc.match(/<li class="row" data-bucket="b1">[\s\S]*?<\/li>/)[0];
+  const row = acc.match(/<li class="row" data-bucket="b1"[^>]*>[\s\S]*?<\/li>/)[0];
   assert.ok(/raggiunto a/.test(row)); assert.ok(!/previsto|a fine/.test(row)); assert.ok(/600,00/.test(row));
 });
 test('accumulo: obiettivo non raggiunto mantiene previsto e avanzamento', () => {
   const acc = balanceHtml(s()).split('<h3>Accumulo</h3>')[1];
-  const row = acc.match(/<li class="row" data-bucket="b1">[\s\S]*?<\/li>/)[0];
+  const row = acc.match(/<li class="row" data-bucket="b1"[^>]*>[\s\S]*?<\/li>/)[0];
   assert.ok(/previsto/.test(row)); assert.ok(/progressbar/.test(row));
 });
 

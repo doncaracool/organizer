@@ -1,6 +1,7 @@
 import * as repo from './repo.js';
 import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory } from './logic.js';
-import { openSheet, closeSheet, esc } from '../../core/ui.js';
+import { openSheet, closeSheet, sheetAction, toast, errorText, esc } from '../../core/ui.js';
+import { repairVersions } from '../../core/versions.js';
 import { computeMonth, spendableOf } from './budget.js';
 import { balanceHtml, yearHtml, monthShort } from './budget-view.js';
 import { incomeForm, bucketForm, extraForm, toggleDeposit } from './budget-forms.js';
@@ -14,8 +15,16 @@ export async function mount(root) {
   const isPaid = id => payments.some(p => p.key === `${id}|${month}`);
   const bstate = () => ({ month, expenses, payments, income, buckets, extras, deposits, accMode });
   const seg = () => `<div class="segwrap"><div class="seg">${VIEWS.map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div></div>`;
+  // Legge tutto il modulo e ridisegna. Al primo caricamento ripara eventuali versioni duplicate.
+  let repaired = false;
   const load = async () => {
     [expenses, payments, income, buckets, extras, deposits] = await Promise.all([repo.listExpenses(), repo.listPayments(), repo.listIncome(), repo.listBuckets(), repo.listExtras(), repo.listDeposits()]);
+    if (!repaired) {
+      repaired = true;
+      const fixes = [[repairVersions(income), repo.applyIncome], [repairVersions(buckets), repo.applyBuckets], [repairVersions(extras), repo.applyExtras]]
+        .filter(([ops]) => ops.put.length || ops.del.length);
+      if (fixes.length) { for (const [ops, apply] of fixes) await apply(ops); return load(); }
+    }
     render();
   };
 
@@ -53,27 +62,42 @@ export async function mount(root) {
       <button id="add" class="fab" aria-label="Nuova spesa">+</button>`;
   }
 
+  // Un solo gestore per tutti i tocchi della vista (delegazione): il contenuto viene ridisegnato spesso,
+  // il gestore no. Le azioni sono in ordine di specificità: un pulsante dentro una riga vince sulla riga.
+  const ACTIONS = '[data-dep],[data-pay],[data-mode],[data-goto],[data-acc],[data-nav],#today,[data-income],[data-addx],[data-extra],#addb,[data-bucket],[data-edit],#add';
+  // Cambia mese, vista o tipo di accumulo e ridisegna.
+  const go = (changes, top = false) => {
+    if (changes.month) month = changes.month;
+    if (changes.mode) mode = changes.mode;
+    if (changes.accMode) accMode = changes.accMode;
+    render();
+    if (top) window.scrollTo(0, 0);
+  };
+  async function act(el) {
+    const d = el.dataset;
+    if (d.dep) return toggleDeposit(bstate, d.dep, load);
+    if (d.pay) { await repo.setPaid(d.pay, month, !isPaid(d.pay)); return load(); }
+    if (d.mode) return go({ mode: d.mode }, true);
+    if (d.goto) return go({ month: d.goto, mode: 'bilancio' }, true);
+    if (d.acc) return go({ accMode: d.acc });
+    if (d.nav) return go({ month: addMonths(month, +d.nav) });
+    if (el.id === 'today') return go({ month: monthKey() });
+    if (d.income) return incomeForm(bstate, load);
+    if (d.addx) return extraForm(bstate, undefined, load);
+    if (d.extra) return extraForm(bstate, d.extra, load);
+    if (el.id === 'addb') return bucketForm(bstate, undefined, load);
+    if (d.bucket) return bucketForm(bstate, d.bucket, load);
+    if (d.edit) return form(expenses.find(x => x.id === d.edit));
+    if (el.id === 'add') return form();
+  }
+  let busy = false; // evita due salvataggi in parallelo per tocchi rapidi
   root.onclick = async e => {
-    const b = e.target.closest('[data-dep],[data-mode],[data-income],[data-bucket],#addb,[data-extra],[data-addx],[data-acc],[data-goto]');
-    if (b) {
-      if (b.dataset.dep) await toggleDeposit(bstate, b.dataset.dep, load);
-      else if (b.dataset.mode) { mode = b.dataset.mode; render(); window.scrollTo(0, 0); }
-      else if (b.dataset.goto) { month = b.dataset.goto; mode = 'bilancio'; render(); window.scrollTo(0, 0); }
-      else if (b.dataset.acc) { accMode = b.dataset.acc; render(); }
-      else if (b.dataset.income) incomeForm(bstate, load);
-      else if (b.dataset.extra) extraForm(bstate, b.dataset.extra, load);
-      else if (b.dataset.addx) extraForm(bstate, undefined, load);
-      else if (b.id === 'addb') bucketForm(bstate, undefined, load);
-      else bucketForm(bstate, b.dataset.bucket, load);
-      return;
-    }
-    const t = e.target.closest('[data-pay],[data-edit],[data-nav],#add,#today');
-    if (!t) return;
-    if (t.dataset.pay) { await repo.setPaid(t.dataset.pay, month, !isPaid(t.dataset.pay)); await load(); }
-    else if (t.dataset.edit) form(expenses.find(x => x.id === t.dataset.edit));
-    else if (t.dataset.nav) { month = addMonths(month, +t.dataset.nav); render(); }
-    else if (t.id === 'today') { month = monthKey(); render(); }
-    else form();
+    const el = e.target.closest(ACTIONS);
+    if (!el || !root.contains(el) || busy) return;
+    busy = true;
+    try { await act(el); }
+    catch (err) { toast(errorText(err)); await load().catch(() => {}); }
+    finally { busy = false; }
   };
 
   function form(ex) {
@@ -91,18 +115,18 @@ export async function mount(root) {
       <p class="err" role="alert"></p>
       <div class="btns"><button class="btn pri" id="save">Salva spesa</button>${ex ? '<button class="btn dan" id="del">Elimina</button>' : ''}</div>`);
     const f = n => sh.querySelector(`[name=${n}]`);
-    sh.querySelector('#save').onclick = async () => {
+    sh.querySelector('#save').onclick = sheetAction(sh, async () => {
       const rec = { id: e.id || crypto.randomUUID(), name: f('name').value.trim(), amount: parseEuro(f('amount').value),
         category: f('category').value, dueDay: +f('dueDay').value, cadence: +f('cadence').value, startMonth: f('startMonth').value,
         endMonth: f('endMonth').value || null, note: f('note').value.trim(), active: ex ? f('active').checked : true };
       const errs = validate(rec);
       if (errs.length) { sh.querySelector('.err').textContent = errs[0]; return; }
       await repo.saveExpense(rec); closeSheet(); await load();
-    };
-    sh.querySelector('#del')?.addEventListener('click', async () => {
+    });
+    sh.querySelector('#del')?.addEventListener('click', sheetAction(sh, async () => {
       if (!confirm(`Eliminare "${e.name}"? Anche lo storico dei suoi pagamenti andrà perso.`)) return;
       await repo.removeExpense(e.id); closeSheet(); await load();
-    });
+    }));
   }
   await load();
 }
