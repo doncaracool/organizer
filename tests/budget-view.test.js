@@ -33,11 +33,6 @@ test('accumulo: obiettivo non raggiunto mantiene previsto e avanzamento', () => 
   assert.ok(/previsto/.test(row)); assert.ok(/progressbar/.test(row));
 });
 
-test('ripartizione: le righe delle voci servono solo al versato', () => {
-  const rip = balanceHtml(s()).split('<h3>Ripartizione del residuo</h3>')[1].split('<h3>Accumulo</h3>')[0];
-  const row = rip.match(/<li class="row[^"]*"[^>]*>[\s\S]*?<\/li>/)[0];
-  assert.ok(!/data-bucket/.test(row)); assert.ok(/data-dep="b1"/.test(row)); assert.ok(/data-depamt="b1"/.test(row));
-});
 test('accumulo: tutte le voci, anche "Il resto", si modificano da qui', () => {
   const acc = balanceHtml(s()).split('<h3>Accumulo</h3>')[1];
   assert.ok(/data-bucket="b1"/.test(acc)); assert.ok(/data-bucket="b2"/.test(acc));
@@ -46,4 +41,15 @@ test('mese futuro: niente spunta sulle righe della ripartizione', () => {
   const [y, m] = mk.split('-').map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
   const rip = balanceHtml(s({ month: next })).split('<h3>Ripartizione del residuo</h3>')[1].split('<h3>Accumulo</h3>')[0];
   assert.ok(!/data-dep=|data-depamt=/.test(rip));
+});
+
+test('ripartizione: le voci si possono solo spuntare, non modificare', () => {
+  const h = balanceHtml(s()), rip = h.split('Ripartizione del residuo')[1].split('<h3>Accumulo</h3>')[0];
+  assert.ok(/data-dep="b1"/.test(rip));
+  assert.ok(!/data-bucket|data-depamt/.test(rip));
+});
+test('accumulo: tutte le voci modificabili, compresa "Il resto" e le sospese', () => {
+  const sosp = { id: 'b3', taskId: 'b3', order: 3, name: 'Auto', mode: 'amount', value: 5000, active: false, validFrom: '2026-01-01', validTo: null };
+  const h = balanceHtml(s({ buckets: [...s().buckets, sosp] })), acc = h.split('<h3>Accumulo</h3>')[1];
+  for (const id of ['b1', 'b2', 'b3']) assert.ok(acc.includes(`data-bucket="${id}"`), id);
 });

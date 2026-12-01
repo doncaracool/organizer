@@ -154,21 +154,3 @@ export async function toggleDeposit(getState, taskId, done) {
   }
   await done();
 }
-// Importo diverso dal previsto (versamento parziale o maggiore).
-export function depositForm(getState, taskId, done) {
-  const s = getState(), r = computeMonth(s, s.month).rows.find(x => x.taskId === taskId);
-  if (!r) return;
-  const d = (s.deposits || []).find(x => x.taskId === taskId && x.month === s.month);
-  const sh = openSheet(`<h2>Versamento: ${esc(r.name)}</h2>
-    <p class="hint">${monthName(s.month)}. Quota prevista ${formatEuro(r.amount)}.</p>
-    <label>Importo versato davvero (€)<input name="amount" inputmode="decimal" value="${euroIn(d ? d.amount : r.amount)}"></label>
-    <p class="err" role="alert"></p>
-    <div class="btns"><button class="btn pri" id="save">Salva versamento</button>${d ? '<button class="btn dan" id="undo">Annulla versamento</button>' : ''}</div>`);
-  const q = x => sh.querySelector(x);
-  q('#save').onclick = async () => {
-    const amount = parseEuro(q('[name=amount]').value);
-    if (!Number.isInteger(amount) || amount <= 0) { q('.err').textContent = 'Inserisci un importo maggiore di zero.'; return; }
-    await repo.saveDeposit(taskId, s.month, amount); closeSheet(); await done();
-  };
-  q('#undo')?.addEventListener('click', async () => { await repo.removeDeposit(taskId, s.month); closeSheet(); await done(); });
-}

@@ -3,7 +3,7 @@ import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEu
 import { openSheet, closeSheet, esc } from '../../core/ui.js';
 import { computeMonth, spendableOf } from './budget.js';
 import { balanceHtml, yearHtml, monthShort } from './budget-view.js';
-import { incomeForm, bucketForm, extraForm, toggleDeposit, depositForm } from './budget-forms.js';
+import { incomeForm, bucketForm, extraForm, toggleDeposit } from './budget-forms.js';
 
 const hue = c => `hsl(${(CATEGORIES.indexOf(c) + 1) * 47 + 150} 55% 48%)`;
 const monthLabel = k => { const [y, m] = k.split('-'); return new Date(y, m - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); };
@@ -54,10 +54,9 @@ export async function mount(root) {
   }
 
   root.onclick = async e => {
-    const b = e.target.closest('[data-dep],[data-depamt],[data-mode],[data-income],[data-bucket],#addb,[data-extra],[data-addx],[data-acc],[data-goto]');
+    const b = e.target.closest('[data-dep],[data-mode],[data-income],[data-bucket],#addb,[data-extra],[data-addx],[data-acc],[data-goto]');
     if (b) {
       if (b.dataset.dep) await toggleDeposit(bstate, b.dataset.dep, load);
-      else if (b.dataset.depamt) depositForm(bstate, b.dataset.depamt, load);
       else if (b.dataset.mode) { mode = b.dataset.mode; render(); window.scrollTo(0, 0); }
       else if (b.dataset.goto) { month = b.dataset.goto; mode = 'bilancio'; render(); window.scrollTo(0, 0); }
       else if (b.dataset.acc) { accMode = b.dataset.acc; render(); }

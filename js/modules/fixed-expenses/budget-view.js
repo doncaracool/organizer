@@ -102,14 +102,13 @@ export function balanceHtml(s) {
     return `<li class="row${d ? ' done-dep' : ''}${canCheck ? ' tap' : ''}"${canCheck ? ` data-dep="${r.taskId}"` : ''}>
       <button class="chk${d ? ' on' : ''}"${canCheck ? ` data-dep="${r.taskId}"` : ' disabled'} aria-label="${d ? 'Annulla versamento' : 'Segna versato'}: ${esc(r.name)}">${d ? '✓' : ''}</button>
       <div class="grow"><b><s class="dot" style="background:${hue(i)}"></s>${esc(r.name)}</b><small class="wrap">${details}</small></div>
-      ${future ? `<span class="amt col"><span>${formatEuro(amount)}</span>${state}</span>`
-        : `<button class="amtbtn" data-depamt="${r.taskId}" aria-label="Importo versato per ${esc(r.name)}"><span class="amt">${formatEuro(amount)}</span>${state}</button>`}</li>`;
+      <span class="amt col"><span>${formatEuro(amount)}</span>${state}</span></li>`;
   };
   const doneSaves = sp.saves.filter(r => deps.has(r.taskId));
   const paidTotal = doneSaves.reduce((a, r) => a + deps.get(r.taskId).amount, 0);
   const depSummary = sp.saves.length && !future
     ? `<p class="sub">Versato ${formatEuro(paidTotal)} di ${formatEuro(sp.savesTotal)}, ${doneSaves.length} ${doneSaves.length === 1 ? 'voce' : 'voci'} su ${sp.saves.length}.</p>
-      <p class="sub">Tocca una voce per segnarla versata, l'importo per indicare un versamento diverso. Le voci si modificano dall'Accumulo.</p>` : '';
+      <p class="sub">Tocca una voce per segnarla versata o annullare. Le voci si modificano dall'Accumulo.</p>` : '';
 
   const spend = m.over
     ? `<div class="spend bad"><p>Assegnato in eccesso</p><b>${formatEuro(m.over)}</b><small>Le voci superano il residuo: riduci una quota.</small></div>`
@@ -130,8 +129,8 @@ export function balanceHtml(s) {
     ${m.percentOver ? `<p class="sub neg">Le percentuali superano il 100% (${formatPercent(m.percentSum)}).</p>` : ''}
     ${sp.saves.length ? `<ul class="list">${sp.saves.map(saveRow).join('')}</ul>${depSummary}${note}`
       : '<p class="sub">Nessuna voce di risparmio: tocca + per crearne una, ad esempio un fondo emergenza.</p>'}
-    ${off.length ? `<details><summary>Sospese (${off.length})</summary><ul class="list">${off.map(b => `<li class="row" data-bucket="${b.taskId}"><div class="grow"><b>${esc(b.name)}</b><small>${modeLabel(b)}</small></div></li>`).join('')}</ul></details>` : ''}
     ${accumulationHtml(s)}
+    ${off.length ? `<details><summary>Voci sospese (${off.length})</summary><ul class="list">${off.map(b => `<li class="row" data-bucket="${b.taskId}"><div class="grow"><b>${esc(b.name)}</b><small>${modeLabel(b)}, tocca per riattivarla o modificarla</small></div></li>`).join('')}</ul></details>` : ''}
     ${extrasList(s)}
     <button id="addb" class="fab" aria-label="Nuova voce di destinazione">+</button>`;
 }
