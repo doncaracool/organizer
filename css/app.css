@@ -138,3 +138,32 @@ details .lnk{margin-top:8px}
 .yt tfoot td{font-weight:700}
 .yt td.neg{color:var(--late)}
 .grow small.wrap{white-space:normal;overflow:visible}
+/* Versato, spendibile, gruppi per categoria, obiettivo raggiunto */
+.pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:12px;font-weight:700;white-space:nowrap;background:color-mix(in srgb,var(--mu) 18%,transparent);color:var(--mu)}
+.pill.ok{background:color-mix(in srgb,var(--ac) 20%,transparent);color:var(--ac)}
+.pills{margin-top:8px}
+.amtbtn{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-height:44px;padding:4px 0 4px 8px;border:0;background:none;text-align:right}
+.amt.col{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.amt.col small{font-weight:400}
+.row.done-dep .grow b{opacity:.75}
+.spend{margin:12px 0;padding:16px 18px;border-radius:20px;background:color-mix(in srgb,var(--ac) 13%,var(--sf));border:1px solid color-mix(in srgb,var(--ac) 45%,transparent)}
+.spend[data-bucket]{cursor:pointer}
+.spend p{font-size:14px;font-weight:600;color:var(--mu)}
+.spend b{display:block;font-size:32px;font-weight:700;color:var(--ac);font-variant-numeric:tabular-nums;margin:2px 0}
+.spend small{display:block;color:var(--mu);font-size:13px}
+.spend.mute{background:var(--sf);border-color:var(--ln)}
+.spend.mute b{color:var(--tx)}
+.spend.bad{background:color-mix(in srgb,var(--late) 12%,var(--sf));border-color:var(--late)}
+.spend.bad b{color:var(--late)}
+.spendseg{background:var(--ac);opacity:.35}
+.spendline{margin-top:4px;color:var(--mu);font-size:15px;cursor:pointer}
+.spendline b{color:var(--ac)}
+.cathead{display:flex;align-items:center;gap:8px;margin:16px 4px 8px;font-size:14px;font-weight:600}
+.cathead s{width:10px;height:10px;border-radius:50%;flex:none}
+.cathead span{flex:1}
+.cathead b{color:var(--mu);font-weight:600;font-variant-numeric:tabular-nums}
+.allpaid{margin:22px 0 4px;padding:14px 16px;border-radius:16px;background:color-mix(in srgb,var(--ac) 13%,var(--sf));color:var(--ac);font-weight:600}
+details.paid summary{font-variant-numeric:tabular-nums}
+.reached{margin:0 0 14px;padding:14px;border-radius:16px;background:color-mix(in srgb,var(--ac) 13%,var(--bg));font-size:14px}
+.reached p{margin-bottom:10px;color:var(--tx)}
+.reached .btn{height:44px;font-size:14px}

@@ -131,3 +131,35 @@ export function goalEta(series, taskId, goal, start, mk) {
   }
   return { state: 'never', month: null };
 }
+
+// ---- Versamenti reali, spendibile, obiettivi ----
+export const depositKey = (taskId, mk) => `${taskId}|${mk}`;
+// Somma dei versamenti reali per voce tra due mesi (inclusi).
+export function depositsSum(deposits, from, to) {
+  const byBucket = {};
+  for (const d of deposits) if (d.month >= from && d.month <= to) byBucket[d.taskId] = (byBucket[d.taskId] || 0) + d.amount;
+  return { byBucket, total: Object.values(byBucket).reduce((s, v) => s + v, 0) };
+}
+// Lo spendibile liberamente è il non assegnato più l'eventuale voce "Il resto", che ne fa le veci.
+// Le altre voci sono "risparmi": hanno spunta di versamento, accumulo e obiettivo.
+export function spendableOf(m) {
+  const rest = m.rows.filter(r => r.mode === 'rest'), saves = m.rows.filter(r => r.mode !== 'rest');
+  return { amount: m.unassigned + sum(rest), rest: rest[0] || null, saves, savesTotal: sum(saves) };
+}
+// Obiettivo calcolato sul versato reale. Se non è ancora raggiunto, la data prevista somma alle quote
+// già versate le quote previste dei mesi successivi a `mk`.
+export function goalStatus(series, deposits, taskId, goal, start, mk) {
+  let done = 0, reached = null;
+  for (const d of deposits.filter(d => d.taskId === taskId && d.month >= start && d.month <= mk).sort((a, b) => a.month.localeCompare(b.month))) {
+    done += d.amount;
+    if (!reached && done >= goal) reached = d.month;
+  }
+  if (reached) return { state: 'reached', month: reached, done };
+  let p = done;
+  for (const m of series) {
+    if (m.mk <= mk || !m.hasIncome) continue;
+    p += m.rows.find(r => r.taskId === taskId)?.amount || 0;
+    if (p >= goal) return { state: 'future', month: m.mk, done };
+  }
+  return { state: 'never', month: null, done };
+}

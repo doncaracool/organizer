@@ -2,7 +2,8 @@
 // Tutte usano versioni con decorrenza mensile: i mesi precedenti alla decorrenza non cambiano.
 import * as repo from './repo.js';
 import { parseEuro, monthKey } from './logic.js';
-import { MODES, EXTRA_KINDS, currentOf, first, validateIncome, validateBucket, validateExtra, parsePercent } from './budget.js';
+import { MODES, EXTRA_KINDS, currentOf, first, validateIncome, validateBucket, validateExtra, parsePercent, computeMonth, goalStatus, startOf } from './budget.js';
+import { formatEuro } from './logic.js';
 import { monthName, monthShort, kindLabel } from './budget-view.js';
 import { editVersion, endVersion, currentVersions } from '../../core/versions.js';
 import { openSheet, closeSheet, esc } from '../../core/ui.js';
@@ -41,11 +42,15 @@ export function bucketForm(getState, taskId, done, mode0) {
   if (taskId && !cur) return;
   const v = cur || { name: '', mode: mode0 || 'amount', value: 0, goal: null, active: true };
   const val = v.mode === 'amount' ? euroIn(v.value) : v.mode === 'percent' ? String(v.value / 100).replace('.', ',') : '';
+  // Obiettivo già raggiunto (sul versato fino a oggi): la voce continua ad accumulare, si può fissare un nuovo traguardo.
+  const g = cur?.goal ? goalStatus([], s.deposits || [], cur.taskId, cur.goal, startOf(s.buckets, cur.taskId), monthKey()) : null;
   const sh = openSheet(`<h2>${cur ? 'Modifica voce' : 'Nuova voce di destinazione'}</h2>
     <label>Nome<input name="name" value="${esc(v.name)}" placeholder="es. Fondo emergenza" autocomplete="off"></label>
     <p class="hint">Come si calcola la quota</p>
     <div class="chips">${MODES.map(([k, n]) => `<label class="chip"><input type="radio" name="mode" value="${k}"${k === v.mode ? ' checked' : ''}><span>${n}</span></label>`).join('')}</div>
     <label id="vlabel"><span id="vtxt">Importo (€)</span><input name="value" inputmode="decimal" value="${val}"></label>
+    ${g?.state === 'reached' ? `<div class="reached"><p><b>Obiettivo di ${formatEuro(cur.goal)} raggiunto a ${monthShort(g.month)}.</b> L'accumulo continua con la quota attuale: versato finora ${formatEuro(g.done)}.</p>
+      <div class="btns"><button type="button" class="btn" id="newgoal">Nuovo obiettivo</button><button type="button" class="btn" id="nogoal">Togli obiettivo</button></div></div>` : ''}
     <label>Obiettivo da raggiungere (facoltativo, €)<input name="goal" inputmode="decimal" value="${euroIn(v.goal)}" placeholder="es. 3.000"></label>
     <label>Valida dal mese<input name="eff" type="month" value="${cur ? effDefault(cur) : s.month}"${cur ? ` min="${startMonth(cur)}"` : ''}></label>
     ${cur ? `<label class="sw"><input name="active" type="checkbox"${v.active ? ' checked' : ''}> Attiva (togli la spunta per sospenderla)</label>` : ''}
@@ -56,6 +61,9 @@ export function bucketForm(getState, taskId, done, mode0) {
   const sync = () => { const m = mode(); q('#vlabel').style.display = m === 'rest' ? 'none' : ''; q('#vtxt').textContent = m === 'percent' ? 'Percentuale del residuo (%)' : 'Importo (€)'; };
   sh.querySelectorAll('[name=mode]').forEach(r => { r.onchange = sync; });
   sync();
+  const goalEl = q('[name=goal]');
+  q('#newgoal')?.addEventListener('click', () => { goalEl.value = ''; goalEl.placeholder = 'Nuovo traguardo, es. 5.000'; goalEl.focus(); });
+  q('#nogoal')?.addEventListener('click', () => { goalEl.value = ''; q('.err').textContent = 'Obiettivo tolto: tocca Salva per confermare.'; });
   const save = async again => {
     const m = mode(), raw = q('[name=value]').value, goalRaw = q('[name=goal]').value.trim();
     const rec = { id: crypto.randomUUID(), taskId: cur?.taskId || crypto.randomUUID(), order: cur?.order ?? Date.now(),
@@ -132,4 +140,35 @@ export function extraForm(getState, taskId, done, kind0) {
     if (!confirm(`Eliminare "${v.name}" da ${monthName(eff.slice(0, 7))} in poi? I mesi precedenti restano invariati.`)) return;
     await repo.applyExtras(endVersion(cur, eff)); closeSheet(); await done();
   });
+}
+
+// ---- Versamenti reali ----
+// Spunta rapida: segna versata la quota prevista del mese (o la annulla).
+export async function toggleDeposit(getState, taskId, done) {
+  const s = getState(), d = (s.deposits || []).find(x => x.taskId === taskId && x.month === s.month);
+  if (d) await repo.removeDeposit(taskId, s.month);
+  else {
+    const r = computeMonth(s, s.month).rows.find(x => x.taskId === taskId);
+    if (!r || r.amount <= 0) return;
+    await repo.saveDeposit(taskId, s.month, r.amount);
+  }
+  await done();
+}
+// Importo diverso dal previsto (versamento parziale o maggiore).
+export function depositForm(getState, taskId, done) {
+  const s = getState(), r = computeMonth(s, s.month).rows.find(x => x.taskId === taskId);
+  if (!r) return;
+  const d = (s.deposits || []).find(x => x.taskId === taskId && x.month === s.month);
+  const sh = openSheet(`<h2>Versamento: ${esc(r.name)}</h2>
+    <p class="hint">${monthName(s.month)}. Quota prevista ${formatEuro(r.amount)}.</p>
+    <label>Importo versato davvero (€)<input name="amount" inputmode="decimal" value="${euroIn(d ? d.amount : r.amount)}"></label>
+    <p class="err" role="alert"></p>
+    <div class="btns"><button class="btn pri" id="save">Salva versamento</button>${d ? '<button class="btn dan" id="undo">Annulla versamento</button>' : ''}</div>`);
+  const q = x => sh.querySelector(x);
+  q('#save').onclick = async () => {
+    const amount = parseEuro(q('[name=amount]').value);
+    if (!Number.isInteger(amount) || amount <= 0) { q('.err').textContent = 'Inserisci un importo maggiore di zero.'; return; }
+    await repo.saveDeposit(taskId, s.month, amount); closeSheet(); await done();
+  };
+  q('#undo')?.addEventListener('click', async () => { await repo.removeDeposit(taskId, s.month); closeSheet(); await done(); });
 }

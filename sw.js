@@ -1,5 +1,5 @@
 // Stale-while-revalidate: apre subito dalla cache, aggiorna in background (visibile al lancio successivo).
-const CACHE = 'organizer-v11';
+const CACHE = 'organizer-v12';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/main.js',
   'js/core/db.js', 'js/core/router.js', 'js/core/dates.js', 'js/core/versions.js',
   'js/modules/planning/index.js', 'js/modules/planning/logic.js', 'js/modules/planning/repo.js', 'js/modules/planning/view.js',

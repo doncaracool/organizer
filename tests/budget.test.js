@@ -158,3 +158,46 @@ test('rate in chiusura nei prossimi 12 mesi', () => {
   assert.deepEqual(r.items.map(i => i.id), ['b', 'a', 'f']);
   assert.equal(r.items[2].monthly, 5000); assert.equal(r.total, 2367 + 30000 + 5000);
 });
+
+// ---- Versato, spendibile, obiettivo raggiunto, gruppi per categoria ----
+import { depositsSum, spendableOf, goalStatus } from '../js/modules/fixed-expenses/budget.js';
+import { groupByCategory } from '../js/modules/fixed-expenses/logic.js';
+const dep = (taskId, month, amount) => ({ key: `${taskId}|${month}`, taskId, month, amount });
+
+test('versato: somma per voce nell\'intervallo', () => {
+  const d = [dep('b1', '2026-01', 20000), dep('b1', '2026-02', 15000), dep('b2', '2026-02', 5000), dep('b1', '2027-01', 20000)];
+  const r = depositsSum(d, '2026-01', '2026-12');
+  assert.deepEqual(r.byBucket, { b1: 35000, b2: 5000 }); assert.equal(r.total, 40000);
+});
+test('spendibile: non assegnato, oppure la voce "Il resto"', () => {
+  const m1 = computeMonth(st({ buckets: [bk()] }), '2026-06');
+  assert.equal(spendableOf(m1).amount, 100000); assert.equal(spendableOf(m1).rest, null);
+  const m2 = computeMonth(st(), '2026-06'), s2 = spendableOf(m2);
+  assert.equal(s2.amount, 100000); assert.equal(s2.rest.taskId, 'b2'); assert.deepEqual(s2.saves.map(r => r.taskId), ['b1']);
+  const m3 = computeMonth(st({ buckets: [bk({ value: 150000 })] }), '2026-06');
+  assert.equal(spendableOf(m3).amount, 0); assert.equal(m3.over, 30000);
+});
+test('obiettivo sul versato: raggiunto resta raggiunto, l\'accumulo continua', () => {
+  const series = monthSeries(st(), '2026-01', '2027-12');
+  const d = ['01', '02', '03', '04'].map(m => dep('b1', `2026-${m}`, 20000));
+  const r = goalStatus(series, d, 'b1', 60000, '2026-01', '2026-06');
+  assert.equal(r.state, 'reached'); assert.equal(r.month, '2026-03'); assert.equal(r.done, 80000);
+});
+test('obiettivo sul versato: i mesi non versati non contano, la previsione parte dopo il mese', () => {
+  const series = monthSeries(st(), '2026-01', '2027-12');
+  const r = goalStatus(series, [dep('b1', '2026-01', 20000)], 'b1', 100000, '2026-01', '2026-06');
+  assert.equal(r.state, 'future'); assert.equal(r.done, 20000); assert.equal(r.month, '2026-10');
+  assert.equal(goalStatus(series, [], 'b1', 99999999, '2026-01', '2026-06').state, 'never');
+});
+test('nuovo obiettivo dopo il traguardo conta tutto l\'accumulo', () => {
+  const series = monthSeries(st(), '2026-01', '2027-12');
+  const d = ['01', '02', '03', '04'].map(m => dep('b1', `2026-${m}`, 20000));
+  const r = goalStatus(series, d, 'b1', 120000, '2026-01', '2026-04');
+  assert.equal(r.state, 'future'); assert.equal(r.done, 80000); assert.equal(r.month, '2026-06');
+});
+test('spese raggruppate per categoria nell\'ordine fisso', () => {
+  const g = groupByCategory([exp({ id: 'a', category: 'Rate/Finanziamenti', amount: 100 }), exp({ id: 'b', category: 'Casa', amount: 200 }),
+    exp({ id: 'c', category: 'Abbonamenti', amount: 50 }), exp({ id: 'd', category: 'Casa', amount: 300 }), exp({ id: 'e', category: 'Hobby', amount: 10 })]);
+  assert.deepEqual(g.map(x => x.category), ['Casa', 'Abbonamenti', 'Rate/Finanziamenti', 'Hobby']);
+  assert.equal(g[0].total, 500); assert.deepEqual(g[0].items.map(i => i.id), ['b', 'd']);
+});

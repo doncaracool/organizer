@@ -65,3 +65,12 @@ export function endingSoon(expenses, mk, months = 12) {
     .sort((a, b) => a.endMonth.localeCompare(b.endMonth) || a.name.localeCompare(b.name));
   return { items, total: items.reduce((s, e) => s + e.monthly, 0) };
 }
+
+// Spese raggruppate per categoria nell'ordine fisso delle categorie (quelle sconosciute in fondo).
+export function groupByCategory(items) {
+  const order = c => { const i = CATEGORIES.indexOf(c); return i < 0 ? CATEGORIES.length : i; };
+  const map = new Map();
+  for (const i of items) { if (!map.has(i.category)) map.set(i.category, []); map.get(i.category).push(i); }
+  return [...map].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0]))
+    .map(([category, list]) => ({ category, items: list, total: list.reduce((s, i) => s + i.amount, 0) }));
+}
