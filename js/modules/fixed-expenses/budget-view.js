@@ -48,16 +48,17 @@ function accumulationHtml(s) {
 
   const row = id => {
     const b = latestOf(s.buckets, id), goal = goals[id], editable = currentOf(s.buckets, id);
-    const sub = `previsto ${formatEuro(plan.byBucket[id] || 0)}, a fine ${yr} ${formatEuro(fy.byBucket[id] || 0)}`;
+    let sub = `<small class="wrap">previsto ${formatEuro(plan.byBucket[id] || 0)}, a fine ${yr} ${formatEuro(fy.byBucket[id] || 0)}</small>`;
     let goalHtml = '';
     if (goal) {
       const g = goalStatus(series, s.deposits, id, goal, starts[id], s.month), pct = Math.min(100, Math.floor(g.done * 100 / goal));
+      if (g.state === 'reached') sub = ''; // traguardo raggiunto: resta solo l'etichetta pulita
       goalHtml = g.state === 'reached'
         ? `<div class="pills">${pill(`Obiettivo di ${euro0(goal)} raggiunto a ${monthShort(g.month)}`, 'ok')}</div>`
         : `<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
           <small class="wrap">Obiettivo ${formatEuro(goal)}: versato ${pct}%, ${g.state === 'future' ? `previsto a ${monthShort(g.month)}` : 'non raggiunto entro 10 anni con le quote attuali'}</small>`;
     }
-    return `<li class="row"${editable ? ` data-bucket="${id}"` : ''}><div class="grow"><b>${esc(b.name)}</b><small class="wrap">${sub}</small>${goalHtml}</div>
+    return `<li class="row"${editable ? ` data-bucket="${id}"` : ''}><div class="grow"><b>${esc(b.name)}</b>${sub}${goalHtml}</div>
       <span class="amt col"><span>${formatEuro(paid.byBucket[id] || 0)}</span><small>versato</small></span></li>`;
   };
   return `<h3>Accumulo</h3>
@@ -108,21 +109,21 @@ export function balanceHtml(s) {
 
   const spend = m.over
     ? `<div class="spend bad"><p>Assegnato in eccesso</p><b>${formatEuro(m.over)}</b><small>Le voci superano il residuo: riduci una quota.</small></div>`
-    : `<div class="spend${isCur ? '' : ' mute'}"${sp.rest ? ` data-bucket="${sp.rest.taskId}"` : ''}>
+    : `<div class="spend${isCur ? '' : ' mute'}" role="status">
         <p>${isCur ? 'Spendibile liberamente questo mese' : `Non assegnato a ${monthName(s.month)}`}</p><b>${formatEuro(sp.amount)}</b>
-        ${sp.rest ? `<small>Tramite la voce "${esc(sp.rest.name)}". Tocca per modificarla.</small>` : `<small>Residuo non assegnato a nessuna voce.</small>`}</div>`;
+        ${sp.rest ? `<small>Comprende la voce "${esc(sp.rest.name)}".</small>` : `<small>Residuo non assegnato a nessuna voce di risparmio.</small>`}</div>`;
   const warn = m.residual < 0 ? `<p class="sub neg">Le spese fisse superano le entrate di ${formatEuro(-m.residual)}.</p>`
     : m.deficit ? `<p class="sub neg">Le spese fisse superano le entrate non destinate di ${formatEuro(m.deficit)}: le quote del residuo sono a zero.</p>` : '';
   const note = m.directedTotal && m.rows.some(r => r.mode === 'percent') ? `<p class="sub">Le percentuali valgono sul residuo senza le entrate già destinate (${formatEuro(Math.max(m.distributable, 0))}).</p>` : '';
   const off = currentVersions(s.buckets).filter(b => !b.active);
 
   return `${head}
+    ${spend}
     <section class="rem"><p class="sub">Rimane dopo le spese fisse</p><p class="big${m.residual < 0 ? ' neg' : ''}">${formatEuro(m.residual)}</p></section>
     <h3>Entrate</h3>${income}
     <h3>Ripartizione del residuo</h3>
     ${segs ? `<div class="bar" aria-hidden="true">${segs}</div>` : ''}${warn}
     ${m.percentOver ? `<p class="sub neg">Le percentuali superano il 100% (${formatPercent(m.percentSum)}).</p>` : ''}
-    ${spend}
     ${sp.saves.length ? `<ul class="list">${sp.saves.map(saveRow).join('')}</ul>${depSummary}${note}`
       : '<p class="sub">Nessuna voce di risparmio: tocca + per crearne una, ad esempio un fondo emergenza.</p>'}
     ${off.length ? `<details><summary>Sospese (${off.length})</summary><ul class="list">${off.map(b => `<li class="row" data-bucket="${b.taskId}"><div class="grow"><b>${esc(b.name)}</b><small>${modeLabel(b)}</small></div></li>`).join('')}</ul></details>` : ''}

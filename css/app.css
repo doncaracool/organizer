@@ -147,7 +147,6 @@ details .lnk{margin-top:8px}
 .amt.col small{font-weight:400}
 .row.done-dep .grow b{opacity:.75}
 .spend{margin:12px 0;padding:16px 18px;border-radius:20px;background:color-mix(in srgb,var(--ac) 13%,var(--sf));border:1px solid color-mix(in srgb,var(--ac) 45%,transparent)}
-.spend[data-bucket]{cursor:pointer}
 .spend p{font-size:14px;font-weight:600;color:var(--mu)}
 .spend b{display:block;font-size:32px;font-weight:700;color:var(--ac);font-variant-numeric:tabular-nums;margin:2px 0}
 .spend small{display:block;color:var(--mu);font-size:13px}
@@ -167,3 +166,5 @@ details.paid summary{font-variant-numeric:tabular-nums}
 .reached{margin:0 0 14px;padding:14px;border-radius:16px;background:color-mix(in srgb,var(--ac) 13%,var(--bg));font-size:14px}
 .reached p{margin-bottom:10px;color:var(--tx)}
 .reached .btn{height:44px;font-size:14px}
+.mnav+.spend{margin-top:6px}
+.spend+.rem{padding-top:4px}
