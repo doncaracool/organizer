@@ -4,8 +4,9 @@ import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
 import * as planning from '../planning/repo.js';
 import { DIET_TYPES, STATUS_LABELS, SOURCE_LABELS, VACATION, defaultDayTypes, parseKcal, validateProtocol, dietDay, dietSummary,
-  weeksToFreeze, pauseFrom, resumeFrom, terminateFrom } from './logic.js';
+  pauseFrom, resumeFrom, terminateFrom } from './logic.js';
 import { currentVersions } from '../routine/logic.js';
+import { loadDiet, dietDayForm } from './api.js';
 import { WEEKDAYS, dateKey, addDays, parseKey } from '../../core/dates.js';
 import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
 
@@ -22,11 +23,8 @@ export async function mount(root) {
 
   // Carica tutto e fotografa le settimane concluse (storico immutabile) prima di disegnare.
   const load = async () => {
-    const [ps, dt, ts, pz, ws] = await Promise.all([repo.listProtocols(), repo.listDayTypes(), routine.list(), planning.listPeriods(), repo.listSnapshots()]);
-    protocols = ps; explicit = new Map(dt.map(x => [x.date, x.code])); tasks = ts; periods = pz;
-    snapshots = new Map(ws.map(x => [x.key, x]));
-    const fresh = weeksToFreeze(state());
-    if (fresh.length) { await repo.addSnapshots(fresh); fresh.forEach(x => snapshots.set(x.key, x)); }
+    [protocols, tasks, periods] = await Promise.all([repo.listProtocols(), routine.list(), planning.listPeriods()]);
+    ({ explicit, snapshots } = await loadDiet({ tasks, periods, today: today() }));
     render();
   };
 
@@ -84,20 +82,8 @@ export async function mount(root) {
     await load();
   }
 
-  // ---- Tipologia di un giorno scelta a mano ----
-  function dayForm(date) {
-    const s = state(), d = dietDay(s, date), p = s.protocol;
-    if (d.frozen) throw new Error('questo giorno è in una settimana già conclusa e fotografata');
-    const cur = explicit.get(date) || '';
-    const sh = openSheet(`<h2>${fmt(date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
-      <p class="hint">Ora: ${d.type === VACATION ? 'Vacanza' : d.type} (${SOURCE_LABELS[d.source]}). La scelta a mano vince su attività e schema; la vacanza resta prioritaria.</p>
-      <div class="chips wrapchips">${[['', 'Automatica'], ...p.dayTypes.map(x => [x.code, x.code])].map(([c, n]) => `<label class="chip"><input type="radio" name="code" value="${esc(c)}"${c === cur ? ' checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div>
-      <p class="err" role="alert"></p><div class="btns"><button class="btn pri" id="save">Salva</button></div>`);
-    sh.querySelector('#save').onclick = sheetAction(sh, async () => {
-      await repo.setDayType(date, sh.querySelector('[name=code]:checked')?.value || null);
-      closeSheet(); await load();
-    });
-  }
+  // ---- Tipologia di un giorno scelta a mano: scheda condivisa con il Planning (diet/api.js) ----
+  const dayForm = date => dietDayForm(state, date, load);
 
   // ---- Configurazione ----
   // `work` è la bozza: aggiungere o togliere una tipologia ridisegna la scheda senza perdere i campi.

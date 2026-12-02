@@ -6,6 +6,8 @@ import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, vali
 import { esc, openSheet, closeSheet, sheetAction, delegate, isSheetOpen } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { tasksHtml, taskForm } from './tasks.js';
+import { loadDiet, dayInfo, dietDayForm } from '../diet/api.js';
+import { dietTag, dietLine } from './diet.js';
 
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
 function weekLabel(ws) {
@@ -22,9 +24,14 @@ export async function mount(root) {
     [tasks, supps, checks, periods] = await Promise.all([routine.list(), supplements.list(), repo.listKeys(), repo.listPeriods()]);
     const fix = repairVersions(tasks);
     if (fix.put.length || fix.del.length) { await routine.apply(fix); tasks = await routine.list(); }
+    // Dieta: letta dal modulo diet (dietDay); un errore lì non deve bloccare il Planning.
+    try { diet = await loadDiet(dctx()); } catch { diet = null; }
     render();
   };
   const tstate = () => ({ tasks, today: today() });
+  let diet = null; // { protocol, explicit, snapshots } dal modulo Dieta
+  const dctx = () => ({ tasks, periods, today: today() });
+  const dinfo = date => dayInfo(diet, dctx(), date);
 
   const seg = () => `<div class="seg">${[['week', 'Settimana'], ['tasks', 'Attività'], ['report', 'Resoconto']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div>`;
   const progressHtml = wk => wk.total
@@ -82,8 +89,8 @@ export async function mount(root) {
     root.innerHTML = `<div class="ttlrow"><h1 class="ttl">Planning</h1><button id="vac" class="vacbtn${vacNow ? ' on' : ''}">${vacNow ? 'Vacanza attiva' : 'Vacanza'}</button></div>
       ${seg()}<div class="mnav"><button data-nav="-1" aria-label="Settimana precedente">‹</button><button id="today" class="cap wk" aria-label="Torna a oggi">${weekLabel(ws)}</button><button data-nav="1" aria-label="Settimana successiva">›</button></div>
       ${progressHtml(wk)}<div class="days">${days.map(d => `<button class="day${d.k === t ? ' today' : ''}${d.vac ? ' vac' : ''}${d.pr.total && d.pr.done === d.pr.total ? ' full' : ''}" data-day="${d.k}" aria-pressed="${d.k === sel}" aria-label="${WEEKDAYS_FULL[d.i]} ${+d.k.slice(8)}">
-        <small>${WEEKDAYS[d.i]}</small><b>${+d.k.slice(8)}</b><small>${d.pr.total ? `${d.pr.done}/${d.pr.total}` : '–'}</small></button>`).join('')}</div>
-      <h2 class="dayhead">${WEEKDAYS_FULL[cur.i]} ${parseKey(sel).getDate()} ${fmt(sel, { month: 'long' })}</h2>
+        <small>${WEEKDAYS[d.i]}</small><b>${+d.k.slice(8)}</b><small>${d.pr.total ? `${d.pr.done}/${d.pr.total}` : '–'}</small>${dietTag(dinfo(d.k))}</button>`).join('')}</div>
+      <h2 class="dayhead">${WEEKDAYS_FULL[cur.i]} ${parseKey(sel).getDate()} ${fmt(sel, { month: 'long' })}</h2>${dietLine(dinfo(sel))}
       <p class="sub">${cur.vac ? 'Modalità vacanza. ' : ''}${summary}</p>${body}`;
   }
 
@@ -134,9 +141,10 @@ export async function mount(root) {
     if (mode === 'week' && sel === today() && !isSheetOpen() && !document.hidden) render();
   }, 60000);
 
-  delegate(root, '[data-doneall],#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-task],#addtask,[data-id]', async el => {
+  delegate(root, '[data-doneall],[data-dtype],#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-task],#addtask,[data-id]', async el => {
     const d = el.dataset;
     if (d.doneall) return completeAll();
+    if (d.dtype) return dietDayForm(() => ({ ...diet, ...dctx() }), d.dtype, load);
     if (el.id === 'vac') return vacSheet();
     if (el.id === 'addtask') return taskForm(tstate, undefined, load);
     if (d.task) return taskForm(tstate, d.task, load);

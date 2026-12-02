@@ -55,7 +55,7 @@ test('errorText: messaggio chiaro anche senza dettagli', () => {
 });
 
 // Ogni modulo usa la delegazione protetta e passa i pulsanti delle schede da sheetAction.
-const views = ['fixed-expenses/view.js', 'fixed-expenses/budget-forms.js', 'planning/view.js', 'planning/tasks.js', 'diet/view.js', 'supplements/view.js', 'todo/view.js'];
+const views = ['fixed-expenses/view.js', 'fixed-expenses/budget-forms.js', 'planning/view.js', 'planning/tasks.js', 'diet/view.js', 'diet/api.js', 'supplements/view.js', 'todo/view.js'];
 for (const v of views) {
   test(`${v}: schede e tocchi protetti`, () => {
     const src = readFileSync(new URL(`../js/modules/${v}`, import.meta.url), 'utf8');
