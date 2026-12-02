@@ -5,7 +5,7 @@ import { dateKey } from './dates.js';
 export function startRouter(modules, view, tabs) {
   let day = dateKey(new Date());
   const refreshBadges = async () => {
-    for (const m of modules) {
+    for (const m of visible) {
       if (!m.badge) continue;
       try {
         const n = await m.badge(), el = tabs.querySelector(`[data-tab="${m.id}"] .bdg`);
@@ -13,9 +13,12 @@ export function startRouter(modules, view, tabs) {
       } catch { /* il badge è accessorio */ }
     }
   };
+  // Solo i moduli con una vista hanno una scheda; `aliases` fa funzionare i vecchi collegamenti (es. #/routine).
+  const visible = modules.filter(m => m.mount && !m.hidden);
   const show = () => {
-    const m = modules.find(x => '#/' + x.id === location.hash) || modules[0];
-    tabs.innerHTML = modules.map(x => `<button data-tab="${x.id}" aria-current="${x === m}"><span aria-hidden="true">${x.icon}</span>${x.tabLabel}<i class="bdg" hidden></i></button>`).join('');
+    const id = location.hash.slice(2);
+    const m = visible.find(x => x.id === id || x.aliases?.includes(id)) || visible[0];
+    tabs.innerHTML = visible.map(x => `<button data-tab="${x.id}" aria-current="${x === m}"><span aria-hidden="true">${x.icon}</span>${x.tabLabel}<i class="bdg" hidden></i></button>`).join('');
     const box = document.createElement('div');
     view.replaceChildren(box);
     window.scrollTo(0, 0);

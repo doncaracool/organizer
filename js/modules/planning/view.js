@@ -4,6 +4,8 @@ import * as supplements from '../supplements/repo.js';
 import { WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex, monthRange, shiftMonth } from '../../core/dates.js';
 import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation } from './logic.js';
 import { esc, openSheet, closeSheet, sheetAction, delegate } from '../../core/ui.js';
+import { repairVersions } from '../../core/versions.js';
+import { tasksHtml, taskForm } from './tasks.js';
 
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
 function weekLabel(ws) {
@@ -15,9 +17,16 @@ function weekLabel(ws) {
 export async function mount(root) {
   const today = () => dateKey(new Date());
   let sel = today(), tasks = [], supps = [], checks = new Set(), periods = [], mode = 'week', rep = today().slice(0, 7);
-  const load = async () => { [tasks, supps, checks, periods] = await Promise.all([routine.list(), supplements.list(), repo.listKeys(), repo.listPeriods()]); render(); };
+  // Carica tutto; ripara eventuali versioni duplicate delle attività lasciate da doppi tocchi nelle versioni precedenti.
+  const load = async () => {
+    [tasks, supps, checks, periods] = await Promise.all([routine.list(), supplements.list(), repo.listKeys(), repo.listPeriods()]);
+    const fix = repairVersions(tasks);
+    if (fix.put.length || fix.del.length) { await routine.apply(fix); tasks = await routine.list(); }
+    render();
+  };
+  const tstate = () => ({ tasks, today: today() });
 
-  const seg = () => `<div class="seg">${[['week', 'Settimana'], ['report', 'Resoconto']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div>`;
+  const seg = () => `<div class="seg">${[['week', 'Settimana'], ['tasks', 'Attività'], ['report', 'Resoconto']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div>`;
   const progressHtml = wk => wk.total
     ? `<div class="wprog"><div class="wl"><span>Avanzamento settimana</span><b>${wk.pct}%</b></div>
       <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${wk.pct}"><i style="width:${wk.pct}%"></i></div>
@@ -42,6 +51,7 @@ export async function mount(root) {
 
   function render() {
     if (mode === 'report') return renderReport();
+    if (mode === 'tasks') { root.innerHTML = `<h1 class="ttl">Planning</h1>${seg()}${tasksHtml(tstate())}`; return; }
     const t = today(), ws = weekStart(sel), future = sel > t, vacNow = isVacation(periods, t);
     const wk = rangeProgress({ tasks, supps, checks, periods }, ws, addDays(ws, 6));
     const days = [0, 1, 2, 3, 4, 5, 6].map(i => {
@@ -49,16 +59,18 @@ export async function mount(root) {
       return { k, i, p, vac, pr: dayProgress(p, checks, k) };
     });
     const cur = days[weekdayIndex(sel)], total = allItems(cur.p).length;
+    // Righe della giornata: servono solo alla spunta. Le attività mostrano l'orario a sinistra.
     const row = it => {
       const on = checks.has(checkKey(sel, it.kind, it.id));
       return `<li class="row${on ? ' done' : ''}" data-k="${it.kind}" data-id="${it.id}">
         <button class="chk${on ? ' on' : ''}"${future ? ' disabled' : ''} aria-label="${on ? 'Segna da fare' : 'Segna completata'}: ${esc(it.title)}">${on ? '✓' : ''}</button>
-        <div class="grow"><b>${esc(it.title)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div></li>`;
+        ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
+        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : '<small>senza orario</small>') : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div>${it.temp ? '<span class="pill">Temporanea</span>' : ''}</li>`;
     };
     const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
     const body = total
       ? (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('')
-      : `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività nella sezione Attività, scheda Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività nella sezione Attività e integratori nella sezione Integratori.'}</p>`;
+      : `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella sezione Integratori.'}</p>`;
     const summary = future ? 'Giorno non ancora arrivato: potrai spuntare da quel giorno.'
       : total ? `${cur.pr.done} di ${total} completate` : '';
     root.innerHTML = `<div class="ttlrow"><h1 class="ttl">Planning</h1><button id="vac" class="vacbtn${vacNow ? ' on' : ''}">${vacNow ? 'Vacanza attiva' : 'Vacanza'}</button></div>
@@ -97,9 +109,11 @@ export async function mount(root) {
   }
 
   // Tocchi della vista: un gestore protetto (un'azione alla volta, errori visibili, ricarica in caso di errore).
-  delegate(root, '#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-id]', async el => {
+  delegate(root, '#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-task],#addtask,[data-id]', async el => {
     const d = el.dataset;
     if (el.id === 'vac') return vacSheet();
+    if (el.id === 'addtask') return taskForm(tstate, undefined, load);
+    if (d.task) return taskForm(tstate, d.task, load);
     if (d.mode) { mode = d.mode; return render(); }
     if (d.rnav || el.id === 'rtoday') { rep = d.rnav ? shiftMonth(rep, +d.rnav) : today().slice(0, 7); return render(); }
     if (d.nav || d.day || el.id === 'today') { sel = d.nav ? addDays(sel, 7 * +d.nav) : d.day || today(); return render(); }

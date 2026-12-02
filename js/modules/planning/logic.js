@@ -1,15 +1,19 @@
 // Logica pura del planning. `plan` = 'week' (routine ordinaria) o 'vacation' (piano vacanza, M5):
 // gli integratori sono gli stessi in entrambi i casi.
 import { addDays, weekStart, weekdayIndex, monthRange } from '../../core/dates.js';
-import { planFor } from '../routine/logic.js';
+import { tasksFor, timeLabel } from '../routine/logic.js';
 import { suppsFor, groupByMoment } from '../supplements/logic.js';
 
 // Le spunte usano l'identità stabile dell'attività (taskId), non la versione: restano valide se la modifichi.
 export const checkKey = (date, kind, id) => `${date}|${kind}|${id}`;
 
+// `plan` = 'vacation' nei giorni di vacanza: le fisse lasciano il posto al piano vacanza,
+// le temporanee restano (sono impegni con date precise).
 export function dayPlan(tasks, supps, key, weekday, plan = 'week') {
   return {
-    tasks: planFor(tasks, plan, key, weekday).map(v => ({ kind: 'task', id: v.taskId, title: v.title, sub: v.time || '' })),
+    tasks: tasksFor(tasks, key, weekday, plan === 'vacation').map(v => ({
+      kind: 'task', id: v.taskId, title: v.title, time: v.time || '', endTime: v.endTime || '', temp: v.plan === 'temp',
+      sub: `${timeLabel(v)}${v.plan === 'temp' ? ', temporanea' : ''}` })),
     supps: groupByMoment(suppsFor(supps, key)).map(g => ({
       moment: g.label,
       items: g.items.map(v => ({ kind: 'supp', id: v.taskId, title: v.name, sub: v.dose || '' }))

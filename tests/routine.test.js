@@ -39,10 +39,10 @@ test('endPlan: chiude a ieri o elimina se creata oggi', () => {
   assert.deepEqual(endPlan(v({ validFrom: '2026-11-10' }), '2026-11-10'), { del: ['v1'] });
 });
 test('validazione ed etichetta giorni', () => {
-  assert.deepEqual(validate(v()), []);
-  assert.equal(validate(v({ title: '', days: [] })).length, 2);
+  assert.deepEqual(validate(v({ time: '07:00' })), []);
+  assert.equal(validate(v({ time: '07:00', title: '', days: [] })).length, 2);
   assert.equal(validate(v({ time: '25:00' })).length, 1);
-  assert.equal(validate(v({ plan: 'vacation', days: [] })).length, 0);
+  assert.equal(validate(v({ time: '07:00', plan: 'vacation', days: [] })).length, 0);
   assert.equal(daysLabel([0, 2]), 'Lun, Mer');
   assert.equal(daysLabel([0, 1, 2, 3, 4, 5, 6]), 'Ogni giorno');
 });
@@ -65,4 +65,60 @@ test('service worker: ogni modulo dell\'app è in cache offline', async () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   const walk = d => readdirSync(new URL(d, import.meta.url)).flatMap(f => statSync(new URL(d + f, import.meta.url)).isDirectory() ? walk(d + f + '/') : [d + f]);
   for (const f of walk('../js/')) assert.ok(sw.includes(`'${f.slice(3)}'`), f);
+});
+
+// ---- Planning unificato: tre tipologie, orari, intervalli ----
+import { tasksFor, activeOn, byTime, timeLabel, tempState, endTemp, TYPES } from '../js/modules/routine/logic.js';
+const tmp = (o = {}) => v({ id: 'p1', taskId: 'p1', plan: 'temp', title: 'Corso', time: '18:00', endTime: '', days: [], start: '2026-12-28', end: '2027-01-03', validFrom: '2026-12-28', ...o });
+
+test('tipologie: fissa, temporanea e vacanza nello stesso giorno', () => {
+  const fixed = v({ time: '07:00', days: [0, 1, 2, 3, 4, 5, 6] }), vac = v({ id: 'v9', taskId: 't9', plan: 'vacation', days: [], time: '10:00' });
+  const all = [fixed, vac, tmp()];
+  assert.deepEqual(tasksFor(all, '2026-12-29', 1, false).map(x => x.plan), ['week', 'temp']);
+  // in vacanza: piano vacanza al posto delle fisse, le temporanee restano
+  assert.deepEqual(tasksFor(all, '2026-12-29', 1, true).map(x => x.plan), ['vacation', 'temp']);
+  assert.deepEqual(TYPES.map(t => t[0]), ['week', 'temp', 'vacation']);
+});
+test('temporanea: estremi inclusi, a cavallo di mese e anno', () => {
+  const t = tmp();
+  assert.ok(activeOn(t, '2026-12-28', 0, false)); assert.ok(activeOn(t, '2027-01-03', 6, false));
+  assert.ok(activeOn(t, '2026-12-31', 3, false)); assert.ok(activeOn(t, '2027-01-01', 4, false));
+  assert.ok(!activeOn(t, '2026-12-27', 6, false)); assert.ok(!activeOn(t, '2027-01-04', 0, false));
+  assert.ok(!activeOn(tmp({ active: false }), '2026-12-29', 1, false));
+});
+test('temporanea: giorni facoltativi (vuoto = tutti)', () => {
+  const t = tmp({ days: [0, 2] }); // lun e mer
+  assert.ok(activeOn(t, '2026-12-28', 0, false)); assert.ok(!activeOn(t, '2026-12-29', 1, false)); assert.ok(activeOn(t, '2026-12-30', 2, false));
+});
+test('orari: inizio obbligatoria, fine facoltativa e dopo l\'inizio', () => {
+  assert.match(validate(v({ time: '' }))[0], /ora di inizio/);
+  assert.match(validate(v({ time: '7:5' }))[0], /non è valida/);
+  assert.deepEqual(validate(v({ time: '07:00', endTime: '' })), []);
+  assert.deepEqual(validate(v({ time: '07:00', endTime: '08:30' })), []);
+  assert.match(validate(v({ time: '07:00', endTime: '07:00' }))[0], /dopo l'ora di inizio/);
+  assert.match(validate(v({ time: '07:00', endTime: '06:00' }))[0], /dopo l'ora di inizio/);
+  assert.match(validate(v({ time: '07:00', endTime: '25:00' }))[0], /fine non è valida/);
+});
+test('temporanea: date obbligatorie e coerenti', () => {
+  assert.deepEqual(validate(tmp()), []);
+  assert.match(validate(tmp({ end: '' }))[0], /data di inizio e di fine/);
+  assert.match(validate(tmp({ end: '2026-12-01' }))[0], /non può precedere/);
+});
+test('ordine per ora di inizio, senza orario in fondo', () => {
+  const list = [v({ id: 'a', time: '' }), v({ id: 'b', time: '18:00' }), v({ id: 'c', time: '07:30', endTime: '09:00' }), v({ id: 'd', time: '07:30', endTime: '08:00' })];
+  assert.deepEqual([...list].sort(byTime).map(x => x.id), ['d', 'c', 'b', 'a']);
+  assert.equal(timeLabel(list[2]), '07:30–09:00'); assert.equal(timeLabel(list[1]), '18:00'); assert.equal(timeLabel(list[0]), 'senza orario');
+});
+test('eliminare una temporanea: lo storico resta', () => {
+  assert.deepEqual(endTemp(tmp(), '2026-12-30').put[0].end, '2026-12-29'); // iniziata: chiusa a ieri
+  assert.deepEqual(endTemp(tmp(), '2026-12-20'), { del: ['p1'] });          // non ancora iniziata
+  assert.deepEqual(endTemp(tmp(), '2027-02-01'), { del: ['p1'] });          // già conclusa
+  assert.equal(tempState(tmp(), '2026-12-30'), 'in corso'); assert.equal(tempState(tmp(), '2027-01-04'), 'conclusa');
+});
+test('compatibilità: attività della v20 senza orario né campi nuovi restano valide', () => {
+  const old = { id: 'o', taskId: 'o', order: 1, plan: 'week', title: 'Vecchia', time: '', days: [0], active: true, validFrom: '2026-11-01', validTo: null };
+  assert.equal(tasksFor([old], '2026-12-28', 0).length, 1);
+  assert.equal(timeLabel(old), 'senza orario');
+  const oldVac = { ...old, id: 'q', taskId: 'q', plan: 'vacation', days: [], time: '09:00' };
+  assert.equal(planFor([oldVac], 'vacation', '2026-12-28', 0).length, 1);
 });

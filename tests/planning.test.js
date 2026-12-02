@@ -91,3 +91,12 @@ test('messaggi motivazionali a soglie', () => {
   assert.notEqual(motivation(100, 10, true), motivation(100, 10, false));
   assert.equal(motivation(0, 0), 'Ancora nessun dato per questo mese.');
 });
+
+test('giorno con temporanea: compare con orario, anche in vacanza, e conta nell\'avanzamento', () => {
+  const temp = t({ id: 'p', taskId: 'p', plan: 'temp', title: 'Corso', time: '18:00', endTime: '19:30', days: [], start: '2026-11-09', end: '2026-11-10' });
+  const p = dayPlan([t(), temp], [], '2026-11-09', 0);
+  assert.deepEqual(p.tasks.map(x => x.sub), ['17:00', '18:00–19:30, temporanea']);
+  assert.equal(dayPlan([t(), temp], [], '2026-11-09', 0, 'vacation').tasks.map(x => x.id).join(), 'p');
+  const c = new Set([checkKey('2026-11-09', 'task', 'p')]);
+  assert.deepEqual(dayProgress(p, c, '2026-11-09'), { done: 1, total: 2 });
+});

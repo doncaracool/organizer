@@ -199,3 +199,9 @@ details.vv[open] summary::after{transform:rotate(90deg)}
 .bulk span{color:var(--mu);font-weight:500;font-size:13px;font-variant-numeric:tabular-nums}
 .pill.soon{background:color-mix(in srgb,var(--late) 18%,transparent);color:var(--late)}
 .soontxt{color:var(--late);font-weight:600}
+/* Planning: orario a sinistra delle attività */
+.tm{flex:none;width:46px;display:flex;flex-direction:column;align-items:flex-start;font-variant-numeric:tabular-nums;line-height:1.15}
+.tm b{font-size:15px}
+.tm small{font-size:12px;color:var(--mu)}
+.tm.none b{color:var(--mu)}
+.row .pill{flex:none}
