@@ -9,6 +9,8 @@ import { currentVersions } from '../routine/logic.js';
 import { loadDiet, dietDayForm } from './api.js';
 import { WEEKDAYS, dateKey, addDays, parseKey } from '../../core/dates.js';
 import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
+import { repairVersions } from '../../core/versions.js';
+import { supplementsHtml, todaySupplementsHtml, supplementForm } from './supplements-view.js';
 
 const nf = n => n == null ? '–' : n.toLocaleString('it-IT');
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
@@ -17,34 +19,37 @@ const tone = { active: 'ok', blocked: 'warnp', suspended: '', terminated: '', in
 
 export async function mount(root) {
   const today = () => dateKey(new Date());
-  let protocols = [], explicit = new Map(), tasks = [], periods = [], snapshots = new Map();
+  let protocols = [], explicit = new Map(), tasks = [], periods = [], snapshots = new Map(), supps = [];
   const protocol = () => repo.currentProtocol(protocols);
   const state = () => ({ protocol: protocol(), explicit, tasks, periods, snapshots, today: today() });
 
   // Carica tutto e fotografa le settimane concluse (storico immutabile) prima di disegnare.
   const load = async () => {
-    [protocols, tasks, periods] = await Promise.all([repo.listProtocols(), routine.list(), planning.listPeriods()]);
+    [protocols, tasks, periods, supps] = await Promise.all([repo.listProtocols(), routine.list(), planning.listPeriods(), repo.listSupplements()]);
+    // Integratori: ripara eventuali versioni aperte duplicate lasciate da doppi tocchi (come faceva la vecchia scheda).
+    const fix = repairVersions(supps);
+    if (fix.put.length || fix.del.length) { await repo.applySupplements(fix); supps = await repo.listSupplements(); }
     ({ explicit, snapshots } = await loadDiet({ tasks, periods, today: today() }));
     render();
     window.dispatchEvent(new Event('badges'));
   };
 
   // ---- Disegno ----
-  let mode = 'today'; // 'today' | 'history'
-  const seg = () => `<div class="seg">${[['today', 'Oggi'], ['history', 'Storico']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div>`;
+  // 'today' | 'supps' | 'history'. I vecchi collegamenti #/supplements aprono direttamente gli Integratori.
+  let mode = /supplements/.test(globalThis.location?.hash || '') ? 'supps' : 'today';
+  const seg = () => `<div class="seg">${[['today', 'Oggi'], ['supps', 'Integratori'], ['history', 'Storico']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${n}</button>`).join('')}</div>`;
   const short = k => fmt(k, { day: 'numeric', month: 'short' });
 
   function render() {
     const p = protocol();
-    // Senza dieta corrente lo Storico resta raggiungibile se ci sono diete o settimane passate da consultare/eliminare.
-    const hasPast = protocols.length > 0 || snapshots.size > 0;
-    if (!p && !hasPast) {
-      root.innerHTML = `<h1 class="ttl">Dieta</h1><p class="empty">Nessuna dieta impostata. Configura tipo, date e kcal per tipologia di giorno.</p>
+    const body = mode === 'history' ? historyHtml(p) : mode === 'supps' ? supplementsHtml(supps) : `${dietTodayHtml(p)}${todaySupplementsHtml(supps, today())}`;
+    root.innerHTML = `<h1 class="ttl">Dieta</h1>${seg()}${body}`;
+  }
+  // Oggi segue la dieta solo se è davvero in uso (corrente o programmata): tolta, terminata o già conclusa → nessuna dieta attiva.
+  function dietTodayHtml(p) {
+    if (!p && !protocols.length && !snapshots.size) return `<p class="empty">Nessuna dieta impostata. Configura tipo, date e kcal per tipologia di giorno.</p>
         <div class="btns"><button class="btn pri" data-config="new">Imposta la dieta</button></div>`;
-      return;
-    }
-    // Oggi segue la dieta solo se è davvero in uso (corrente o programmata): tolta, terminata o già conclusa → nessuna dieta attiva.
-    root.innerHTML = `<h1 class="ttl">Dieta</h1>${seg()}${mode === 'history' ? historyHtml(p) : p && isLive(p, today()) ? todayHtml(p) : noneHtml(p)}`;
+    return p && isLive(p, today()) ? todayHtml(p) : noneHtml(p);
   }
 
   // Nessuna dieta attiva: eventuale avviso di fine (chiudibile) e una riga sull'ultima dieta, poi "Imposta una nuova dieta".
@@ -276,8 +281,9 @@ export async function mount(root) {
     });
   }
 
-  delegate(root, '[data-mode],[data-seen],[data-remove],[data-act],[data-day],[data-config],[data-delweek],[data-deldiet]', el => {
+  delegate(root, '[data-mode],[data-seen],[data-remove],[data-act],[data-day],[data-config],[data-delweek],[data-deldiet],[data-supp],[data-addsupp]', el => {
     const d = el.dataset;
+    if (d.supp || d.addsupp) return supplementForm(supps, d.supp, today, load);
     if (d.delweek) return deleteWeekForm(d.delweek);
     if (d.deldiet) return deleteDietForm(d.deldiet);
     if (d.mode) { mode = d.mode; render(); return window.scrollTo(0, 0); }

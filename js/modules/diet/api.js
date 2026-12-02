@@ -4,6 +4,7 @@
 import * as repo from './repo.js';
 import { dietDay, weeksToFreeze, STATUS_LABELS, SOURCE_LABELS, VACATION } from './logic.js';
 import { parseKey } from '../../core/dates.js';
+import { supplementsOn as suppsOn } from './supplements.js';
 import { openSheet, closeSheet, sheetAction, esc } from '../../core/ui.js';
 
 // Legge la dieta corrente, le tipologie scelte a mano e lo storico; fotografa le settimane concluse mancanti
@@ -42,3 +43,10 @@ export function dietDayForm(getState, date, done) {
     closeSheet(); await done();
   });
 }
+
+// ---- Integratori per gli altri moduli (Planning) ----
+// Elenco grezzo delle versioni (serve a chi poi chiede i singoli giorni con supplementsOn).
+export const loadSupplements = () => repo.listSupplements();
+// Integratori previsti in una data locale, raggruppati per pasto: [{ moment, label, items: [{ id, name, dose, note }] }].
+// `id` = identità stabile (taskId): le spunte del Planning restano valide anche se l'integratore viene modificato.
+export const supplementsOn = (list, date) => suppsOn(list || [], date);

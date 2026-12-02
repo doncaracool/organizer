@@ -55,12 +55,12 @@ test('errorText: messaggio chiaro anche senza dettagli', () => {
 });
 
 // Ogni modulo usa la delegazione protetta e passa i pulsanti delle schede da sheetAction.
-const views = ['fixed-expenses/view.js', 'fixed-expenses/budget-forms.js', 'planning/view.js', 'planning/tasks.js', 'diet/view.js', 'diet/api.js', 'supplements/view.js', 'todo/view.js'];
+const views = ['fixed-expenses/view.js', 'fixed-expenses/budget-forms.js', 'planning/view.js', 'planning/tasks.js', 'diet/view.js', 'diet/api.js', 'diet/supplements-view.js', 'todo/view.js'];
 for (const v of views) {
   test(`${v}: schede e tocchi protetti`, () => {
     const src = readFileSync(new URL(`../js/modules/${v}`, import.meta.url), 'utf8');
     assert.ok(/sheetAction/.test(src), 'usa sheetAction');
-    if (v.endsWith('view.js')) assert.ok(/delegate\(root,/.test(src), 'usa delegate');
+    if (v.endsWith('/view.js')) assert.ok(/delegate\(root,/.test(src), 'usa delegate');
     assert.ok(!/root\.onclick\s*=/.test(src), 'nessun gestore root.onclick scritto a mano');
     assert.ok(!/\.onclick\s*=\s*(async\s*)?\(\)\s*=>/.test(src), 'nessun pulsante assegnato senza sheetAction');
     assert.ok(!/addEventListener\('click',\s*async/.test(src), 'nessun click asincrono senza sheetAction');

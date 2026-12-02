@@ -1,12 +1,11 @@
 import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
-import * as supplements from '../supplements/repo.js';
 import { timeKey, WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex, monthRange, shiftMonth } from '../../core/dates.js';
 import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation, nowMarks, pendingTasks } from './logic.js';
 import { esc, openSheet, closeSheet, sheetAction, delegate, isSheetOpen } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { tasksHtml, taskForm } from './tasks.js';
-import { loadDiet, dayInfo, dietDayForm } from '../diet/api.js';
+import { loadDiet, dayInfo, dietDayForm, loadSupplements } from '../diet/api.js';
 import { dietTag, dietLine } from './diet.js';
 
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
@@ -21,7 +20,7 @@ export async function mount(root) {
   let sel = today(), tasks = [], supps = [], checks = new Set(), periods = [], mode = 'week', rep = today().slice(0, 7);
   // Carica tutto; ripara eventuali versioni duplicate delle attività lasciate da doppi tocchi nelle versioni precedenti.
   const load = async () => {
-    [tasks, supps, checks, periods] = await Promise.all([routine.list(), supplements.list(), repo.listKeys(), repo.listPeriods()]);
+    [tasks, supps, checks, periods] = await Promise.all([routine.list(), loadSupplements(), repo.listKeys(), repo.listPeriods()]);
     const fix = repairVersions(tasks);
     if (fix.put.length || fix.del.length) { await routine.apply(fix); tasks = await routine.list(); }
     // Dieta: letta dal modulo diet (dietDay); un errore lì non deve bloccare il Planning.

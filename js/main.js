@@ -11,8 +11,9 @@ import todo from './modules/todo/index.js';
 import diet from './modules/diet/index.js';
 
 // Ordine = ordine delle schede. Un nuovo modulo = una cartella in modules/ + una riga qui.
-// `routine` è un modulo solo dati (nessuna scheda): tiene l'archivio delle attività usate dal Planning.
-const modules = [fixedExpenses, planning, diet, supplements, todo, routine];
+// `routine` e `supplements` sono moduli solo dati (nessuna scheda): tengono gli archivi di attività e integratori,
+// gestiti dalle schede Planning e Dieta. Schede visibili: Spese, Planning, Dieta, Da fare.
+const modules = [fixedExpenses, planning, diet, todo, supplements, routine];
 let show;
 const $ = s => document.querySelector(s);
 const fmt = d => new Date(d).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });

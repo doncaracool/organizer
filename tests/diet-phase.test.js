@@ -56,18 +56,19 @@ test('Planning: nessun dato attivo da quando è terminata, tolta o scaduta; i gi
 
 // ---- Vista reale (senza browser): Oggi e Storico disegnati su un contenitore finto ----
 let repo;
-async function view(protocols, weeks = []) {
+async function view(protocols, weeks = [], supps = []) {
   globalThis.indexedDB = fakeIDB();
   globalThis.window = { dispatchEvent() {}, scrollTo() {} };
   const db = await import('../js/core/db.js');
   repo = await import('../js/modules/diet/repo.js');
-  const r = await import('../js/modules/routine/repo.js'), pl = await import('../js/modules/planning/repo.js');
-  await db.initDb([{ name: 'meta', keyPath: 'k' }, ...r.stores, ...pl.stores, ...repo.stores]);
-  await repo.importData({ protocols, weeks });
+  const r = await import('../js/modules/routine/repo.js'), pl = await import('../js/modules/planning/repo.js'), su = await import('../js/modules/supplements/repo.js');
+  await db.initDb([{ name: 'meta', keyPath: 'k' }, ...r.stores, ...pl.stores, ...su.stores, ...repo.stores]);
+  await repo.importData({ protocols, weeks }); await su.importData({ items: supps });
   const root = { innerHTML: '', contains: () => true };
   await (await import('../js/modules/diet/view.js')).mount(root);
   const tap = async sel => { const m = /data-(\w+)="([^"]*)"/.exec(sel); await root.onclick({ target: { closest: () => ({ dataset: { [m[1]]: m[2] } }) } }); };
-  return { root, history: async () => { await tap('data-mode="history"'); return root.innerHTML; } };
+  return { root, history: async () => { await tap('data-mode="history"'); return root.innerHTML; },
+    supps: async () => { await tap('data-mode="supps"'); return root.innerHTML; } };
 }
 // Date relative a oggi (la vista usa la data locale reale).
 const today = dateKey(new Date()), mon = weekStart(today);
@@ -112,4 +113,18 @@ test('vista: tolta la dieta e inserita una già scaduta → "Conclusa", nessuna 
 test('vista: dieta sostituita da una più recente → "Non più in uso"; la nuova è "Corrente"', async () => {
   const v = await view([live({ createdAt: '2026-11-01T00:00:00Z' }), live({ id: 'd2', name: 'Nuova', createdAt: '2026-11-30T00:00:00Z' })]);
   assert.deepEqual(phases(await v.history()), ['current', 'archived']);
+});
+
+test('vista: Integratori dentro Dieta (sezione dedicata e riepilogo di oggi), anche senza nessuna dieta', async () => {
+  const wd = (new Date().getDay() + 6) % 7, days = Array(7).fill(null); days[wd] = 2;
+  const sup = { id: 's1', taskId: 't1', order: 1, name: 'Magnesio', qty: 1, unit: 'compresse', moment: 'cena', days,
+    note: '', active: true, validFrom: addDays(today, -3), validTo: null };
+  const off = { ...sup, id: 's2', taskId: 't2', name: 'Ferro', days: Array(7).fill(true), active: false };
+  const v = await view([], [], [sup, off]);
+  assert.match(v.root.innerHTML, /Nessuna dieta impostata/);
+  assert.match(v.root.innerHTML, /Integratori di oggi/); assert.match(v.root.innerHTML, /Magnesio \(2 compresse\)/);
+  assert.match(v.root.innerHTML, /data-mode="supps"/);
+  const h = await v.supps();
+  assert.match(h, /<h3>Cena<\/h3>/); assert.match(h, /data-supp="s1"/); assert.match(h, /quantità variabile/);
+  assert.match(h, /Sospesi \(1\)/); assert.match(h, /data-addsupp/);
 });

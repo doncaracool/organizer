@@ -2,7 +2,7 @@
 // gli integratori sono gli stessi in entrambi i casi.
 import { addDays, weekStart, weekdayIndex, monthRange } from '../../core/dates.js';
 import { tasksFor, timeLabel } from '../routine/logic.js';
-import { suppsFor, groupByMoment } from '../supplements/logic.js';
+import { supplementsOn } from '../diet/api.js'; // integratori: giorni, quantità e pasti decisi dal modulo Dieta
 
 // Le spunte usano l'identità stabile dell'attività (taskId), non la versione: restano valide se la modifichi.
 export const checkKey = (date, kind, id) => `${date}|${kind}|${id}`;
@@ -14,9 +14,9 @@ export function dayPlan(tasks, supps, key, weekday, plan = 'week') {
     tasks: tasksFor(tasks, key, weekday, plan === 'vacation').map(v => ({
       kind: 'task', id: v.taskId, title: v.title, time: v.time || '', endTime: v.endTime || '', temp: v.plan === 'temp',
       sub: `${timeLabel(v)}${v.plan === 'temp' ? ', temporanea' : ''}` })),
-    supps: groupByMoment(suppsFor(supps, key)).map(g => ({
+    supps: supplementsOn(supps, key).map(g => ({
       moment: g.label,
-      items: g.items.map(v => ({ kind: 'supp', id: v.taskId, title: v.name, sub: v.dose || '' }))
+      items: g.items.map(v => ({ kind: 'supp', id: v.id, title: v.name, sub: [v.dose, v.note].filter(Boolean).join(' · ') }))
     }))
   };
 }

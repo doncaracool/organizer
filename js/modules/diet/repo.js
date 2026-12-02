@@ -50,3 +50,6 @@ export async function importData(d = {}) {
   for (const s of [P, T, W]) await db.clear(s);
   await db.bulkPut(P, d.protocols || []); await db.bulkPut(T, d.dayTypes || []); await db.bulkPut(W, d.weeks || []);
 }
+
+// ---- Integratori (archivio `supplements.items`, posseduto dal modulo dati supplements per backup e database) ----
+export { list as listSupplements, apply as applySupplements } from '../supplements/repo.js';
