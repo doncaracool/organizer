@@ -35,8 +35,10 @@ export function monthView(expenses, payments, key, today = new Date()) {
   const paid = new Set(payments.filter(p => p.month === key).map(p => p.expenseId));
   const cur = monthKey(today), past = idx(key) < idx(cur), now = key === cur;
   const items = expenses.filter(e => isDue(e, key)).map(e => {
-    const day = dueDay(e, key), p = paid.has(e.id);
-    return { ...e, day, paid: p, overdue: !p && (past || (now && day < today.getDate())),
+    const day = dueDay(e, key), p = paid.has(e.id), dueIn = now ? daysUntil(key, day, today) : null;
+    return { ...e, day, paid: p, overdue: !p && (past || (now && dueIn < 0)),
+      // Promemoria: solo nel mese corrente e solo se non ancora pagata (sparisce appena si spunta).
+      soon: !p && now ? dueSoonLabel(dueIn) : '',
       remaining: e.endMonth ? Math.floor((idx(e.endMonth) - idx(key)) / e.cadence) + 1 : null };
   }).sort((a, b) => a.paid - b.paid || a.day - b.day);
   const cats = new Map();
@@ -80,10 +82,17 @@ export function groupByCategory(items) {
 export const isFutureMonth = (mk, current = monthKey()) => mk > current;
 export const canTogglePaid = (mk, paid, current = monthKey()) => !isFutureMonth(mk, current) || paid;
 
-// Promemoria scadenze: per una spesa non pagata del mese corrente, etichetta se il giorno di addebito
-// è oggi o entro i prossimi `days` giorni (le scadute hanno già la loro indicazione).
-export function dueSoonLabel(day, todayDay, days = 3) {
-  const diff = day - todayDay;
-  if (diff < 0 || diff > days) return '';
+// Promemoria scadenze. Distanza in giorni tra oggi e il giorno di addebito nel mese `mk`, calcolata con
+// date LOCALI a mezzanotte (niente UTC / toISOString). Il giorno è già portato all'ultimo del mese se serve
+// (31 in un mese di 30 giorni = 30). Math.round assorbe le ore di differenza dei cambi d'ora legale.
+export function daysUntil(mk, day, now = new Date()) {
+  const [y, m] = mk.split('-').map(Number);
+  const due = new Date(y, m - 1, Math.min(day, new Date(y, m, 0).getDate()));
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((due - today) / 864e5);
+}
+// Etichetta per una spesa non pagata: oggi, domani, tra 2 o 3 giorni. Le scadute hanno già "Scaduta".
+export function dueSoonLabel(diff, days = 3) {
+  if (!Number.isInteger(diff) || diff < 0 || diff > days) return '';
   return diff === 0 ? 'Scade oggi' : diff === 1 ? 'Scade domani' : `Tra ${diff} giorni`;
 }

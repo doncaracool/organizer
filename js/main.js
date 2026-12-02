@@ -33,7 +33,7 @@ async function backupSheet() {
     <p class="hint">${last ? `Ultimo export: ${fmt(last)}.` : 'Non hai ancora esportato i dati.'} Salva il file in File o iCloud Drive: iOS può cancellare i dati dell'app se manca spazio.</p>
     <div class="btns"><button class="btn pri" id="exp">Esporta dati</button><label class="btn pri">Importa dati<input type="file" accept="application/json,.json" hidden></label></div>
     <p class="err" role="alert"></p>
-    <p class="hint ver">Versione app ${APP_VERSION}</p>`);
+    <p class="hint ver">Versione app ${APP_VERSION}. Data per l'app: ${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>`);
   sh.querySelector('#exp').onclick = sheetAction(sh, async () => {
     const data = await exportAll(modules);
     if (await shareOrDownload(data)) { await setMeta('lastBackup', data.exportedAt); closeSheet(); toast('Backup esportato'); banner(); }

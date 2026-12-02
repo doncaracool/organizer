@@ -198,3 +198,4 @@ details.vv[open] summary::after{transform:rotate(90deg)}
 .bulk{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;margin:10px 0 2px;padding:0 16px;border:1px dashed color-mix(in srgb,var(--ac) 55%,transparent);border-radius:14px;background:none;color:var(--ac);font-weight:700;font-size:15px;text-align:left}
 .bulk span{color:var(--mu);font-weight:500;font-size:13px;font-variant-numeric:tabular-nums}
 .pill.soon{background:color-mix(in srgb,var(--late) 18%,transparent);color:var(--late)}
+.soontxt{color:var(--late);font-weight:600}

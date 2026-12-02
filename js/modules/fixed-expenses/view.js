@@ -1,5 +1,5 @@
 import * as repo from './repo.js';
-import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory, isFutureMonth, canTogglePaid, dueSoonLabel } from './logic.js';
+import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory, isFutureMonth, canTogglePaid } from './logic.js';
 import { openSheet, closeSheet, sheetAction, toast, errorText, esc } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { actualMonth } from './budget.js';
@@ -38,14 +38,13 @@ export async function mount(root) {
     const meta = (i, cat = true) => [`giorno ${i.day}`, cat ? i.category : '', i.cadence > 1 ? CADENCES[i.cadence].toLowerCase() : '',
       i.remaining == null ? '' : i.remaining === 1 ? 'ultima rata' : `${i.remaining} rate rimaste`].filter(Boolean).join(', ');
     // Mesi futuri: cerchio disattivato ed etichetta "Prevista", come il versato nel Bilancio.
-    const future = isFutureMonth(month), isCur = month === monthKey(), todayDay = new Date().getDate();
+    const future = isFutureMonth(month);
     const row = (i, cat = true) => {
       const can = canTogglePaid(month, i.paid);
-      // Promemoria: nel mese corrente, spese non pagate in scadenza oggi o nei prossimi 3 giorni.
-      const soon = isCur && !i.paid ? dueSoonLabel(i.day, todayDay) : '';
+      const soon = i.soon; // calcolato in monthView: mese corrente, non pagata, entro 3 giorni
       return `<li class="row${i.overdue ? ' late' : ''}${i.paid ? ' done' : ''}" data-edit="${i.id}">
       <button class="chk${i.paid ? ' on' : ''}"${can ? ` data-pay="${i.id}"` : ' disabled'} aria-label="${!can ? 'Mese futuro, non ancora pagabile' : i.paid ? 'Segna da pagare' : 'Segna pagata'}: ${esc(i.name)}">${i.paid ? '✓' : ''}</button>
-      <div class="grow"><b>${esc(i.name)}</b><small>${i.overdue ? 'Scaduta, ' : ''}${esc(meta(i, cat))}</small></div>
+      <div class="grow"><b>${esc(i.name)}</b><small>${i.overdue ? 'Scaduta, ' : ''}${esc(meta(i, cat))}${soon ? `, <span class="soontxt">${soon.toLowerCase()}</span>` : ''}</small></div>
       ${future && !i.paid ? `<span class="amt col"><span>${formatEuro(i.amount)}</span><span class="pill">Prevista</span></span>`
         : soon ? `<span class="amt col"><span>${formatEuro(i.amount)}</span><span class="pill soon">${soon}</span></span>`
         : `<span class="amt">${formatEuro(i.amount)}</span>`}</li>`;
