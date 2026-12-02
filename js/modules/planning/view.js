@@ -1,9 +1,9 @@
 import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
 import * as supplements from '../supplements/repo.js';
-import { WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex, monthRange, shiftMonth } from '../../core/dates.js';
-import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation } from './logic.js';
-import { esc, openSheet, closeSheet, sheetAction, delegate } from '../../core/ui.js';
+import { timeKey, WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex, monthRange, shiftMonth } from '../../core/dates.js';
+import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation, nowMarks, pendingTasks } from './logic.js';
+import { esc, openSheet, closeSheet, sheetAction, delegate, isSheetOpen } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { tasksHtml, taskForm } from './tasks.js';
 
@@ -59,17 +59,23 @@ export async function mount(root) {
       return { k, i, p, vac, pr: dayProgress(p, checks, k) };
     });
     const cur = days[weekdayIndex(sel)], total = allItems(cur.p).length;
+    // Solo oggi: "In corso" e "Prossima" con l'ora locale del dispositivo.
+    const marks = sel === t ? nowMarks(cur.p.tasks, i => checks.has(checkKey(sel, i.kind, i.id)), timeKey()) : { current: [], next: null };
+    const badge = it => marks.current.includes(it.id) ? '<span class="pill now">In corso</span>' : marks.next === it.id ? '<span class="pill nextp">Prossima</span>' : '';
+    // "Segna tutte completate": oggi o giorni passati, con almeno 2 attività ancora aperte.
+    const open = future ? [] : pendingTasks(cur.p, checks, sel);
+    const bulk = open.length > 1 ? `<button class="bulk" data-doneall="1">Segna tutte completate <span>${open.length} attività</span></button>` : '';
     // Righe della giornata: servono solo alla spunta. Le attività mostrano l'orario a sinistra.
     const row = it => {
       const on = checks.has(checkKey(sel, it.kind, it.id));
       return `<li class="row${on ? ' done' : ''}" data-k="${it.kind}" data-id="${it.id}">
         <button class="chk${on ? ' on' : ''}"${future ? ' disabled' : ''} aria-label="${on ? 'Segna da fare' : 'Segna completata'}: ${esc(it.title)}">${on ? '✓' : ''}</button>
         ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.time && it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
-        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div>${it.temp ? '<span class="pill">Temporanea</span>' : ''}</li>`;
+        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div><span class="pills col">${badge(it)}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
     };
     const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
     const body = total
-      ? (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('')
+      ? (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) + bulk : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('')
       : `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella sezione Integratori.'}</p>`;
     const summary = future ? 'Giorno non ancora arrivato: potrai spuntare da quel giorno.'
       : total ? `${cur.pr.done} di ${total} completate` : '';
@@ -109,8 +115,28 @@ export async function mount(root) {
   }
 
   // Tocchi della vista: un gestore protetto (un'azione alla volta, errori visibili, ricarica in caso di errore).
-  delegate(root, '#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-task],#addtask,[data-id]', async el => {
+  // Segna completate tutte le attività aperte del giorno selezionato, dopo conferma. Mai nei giorni futuri.
+  async function completeAll() {
+    if (sel > today()) return;
+    const wd = weekdayIndex(sel), p = dayPlan(tasks, supps, sel, wd, isVacation(periods, sel) ? 'vacation' : 'week');
+    const open = pendingTasks(p, checks, sel);
+    if (!open.length) return;
+    const when = sel === today() ? 'di oggi' : `di ${fmt(sel, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+    if (!confirm(`Segnare come completate ${open.length === 1 ? "l'attività rimanente" : `le ${open.length} attività rimanenti`} ${when}?`)) return;
+    await repo.setDoneMany(open.map(i => ({ key: checkKey(sel, i.kind, i.id), date: sel, kind: i.kind, itemId: i.id })));
+    checks = await repo.listKeys();
+    render();
+  }
+
+  // Aggiornamento al minuto di "In corso" / "Prossima" (solo se si guarda oggi e nessuna scheda è aperta).
+  const timer = setInterval(() => {
+    if (!root.isConnected) return clearInterval(timer);
+    if (mode === 'week' && sel === today() && !isSheetOpen() && !document.hidden) render();
+  }, 60000);
+
+  delegate(root, '[data-doneall],#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-task],#addtask,[data-id]', async el => {
     const d = el.dataset;
+    if (d.doneall) return completeAll();
     if (el.id === 'vac') return vacSheet();
     if (el.id === 'addtask') return taskForm(tstate, undefined, load);
     if (d.task) return taskForm(tstate, d.task, load);

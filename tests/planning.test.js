@@ -100,3 +100,20 @@ test('giorno con temporanea: compare con orario, anche in vacanza, e conta nell\
   const c = new Set([checkKey('2026-11-09', 'task', 'p')]);
   assert.deepEqual(dayProgress(p, c, '2026-11-09'), { done: 1, total: 2 });
 });
+
+import { nowMarks, pendingTasks } from '../js/modules/planning/logic.js';
+test('oggi: "In corso" sulla fascia attuale, "Prossima" sulla prima che inizia dopo', () => {
+  const it = (id, time, endTime = '') => ({ kind: 'task', id, time, endTime });
+  const items = [it('a', '07:00', '08:00'), it('b', '07:30', '09:00'), it('c', '09:30'), it('d', '10:00', '11:00'), it('e', ''), { kind: 'supp', id: 's' }];
+  const none = () => false;
+  assert.deepEqual(nowMarks(items, none, '07:45'), { current: ['a', 'b'], next: 'c' });
+  assert.deepEqual(nowMarks(items, none, '08:00'), { current: ['b'], next: 'c' });   // le 08:00 chiudono la prima fascia
+  assert.deepEqual(nowMarks(items, i => i.id === 'b' || i.id === 'c', '08:30'), { current: [], next: 'd' }); // le completate non contano
+  assert.deepEqual(nowMarks(items, none, '23:00'), { current: [], next: null });
+});
+test('segna tutte completate: solo le attività ancora aperte del giorno', () => {
+  const p = dayPlan([t({ days: [0] }), t({ id: 'v2', taskId: 't2', days: [0], time: '19:00' })], [s()], '2026-11-09', 0);
+  const c = new Set([checkKey('2026-11-09', 'task', 't1')]);
+  assert.deepEqual(pendingTasks(p, c, '2026-11-09').map(i => i.id), ['t2']);
+  assert.equal(pendingTasks(p, new Set(), '2026-11-09').length, 2);
+});

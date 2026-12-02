@@ -142,3 +142,47 @@ test('senza orario: in fondo alla giornata, funziona come le altre', () => {
   const list = [tmp({ id: 'x', time: '' }), tmp({ id: 'y', time: '08:00' }), tmp({ id: 'z', time: '', endTime: '10:00' })];
   assert.deepEqual(tasksFor(list, '2026-12-29', 1).map(t => t.id), ['y', 'z', 'x']);
 });
+
+// ---- Duplica, Trasforma in fissa, sovrapposizioni ----
+import { duplicatePreset, fixedPreset, timesOverlap, findOverlaps } from '../js/modules/routine/logic.js';
+test('duplica: copia precompilata senza identità', () => {
+  const d = duplicatePreset(tmp({ days: [1], time: '18:00', endTime: '19:00' }));
+  assert.equal(d.title, 'Corso (copia)'); assert.equal(d.plan, 'temp'); assert.equal(d.id, undefined); assert.equal(d.taskId, undefined);
+  assert.deepEqual([d.start, d.end, d.time, d.endTime, d.days], ['2026-12-28', '2027-01-03', '18:00', '19:00', [1]]);
+});
+test('trasforma in fissa: stessi orari, giorni giusti, inizio richiesta se manca', () => {
+  assert.deepEqual(fixedPreset(tmp({ days: [0, 2], time: '18:00' })).days, [0, 2]);
+  assert.deepEqual(fixedPreset(tmp({ days: [] })).days, [0, 1, 2, 3, 4, 5, 6]);
+  const f = fixedPreset(v({ plan: 'vacation', days: [], time: '', title: 'Lettura' }));
+  assert.equal(f.plan, 'week'); assert.deepEqual(f.days, [0, 1, 2, 3, 4, 5, 6]);
+  assert.match(validate({ ...f, active: true })[0], /ora di inizio/); // la scheda chiede l'inizio prima di salvare
+  assert.deepEqual(validate({ ...f, time: '21:00', active: true }), []);
+});
+test('fasce orarie: intersezione, istanti, nessun orario', () => {
+  const o = (time, endTime = '') => ({ time, endTime });
+  assert.ok(timesOverlap(o('07:00', '08:00'), o('07:30', '09:00')));
+  assert.ok(!timesOverlap(o('07:00', '08:00'), o('08:00', '09:00')));  // si toccano soltanto
+  assert.ok(timesOverlap(o('07:00'), o('07:00')));                     // stesso inizio, senza fine
+  assert.ok(!timesOverlap(o('07:00'), o('07:01')));
+  assert.ok(timesOverlap(o('07:30'), o('07:00', '08:00')));            // istante dentro una fascia
+  assert.ok(!timesOverlap(o(''), o('07:00')));
+});
+test('sovrapposizioni: stessi giorni e periodi, avviso non legato al tipo sbagliato', () => {
+  const T = '2026-12-28';
+  const gym = v({ id: 'g', taskId: 'g', title: 'Palestra', time: '18:00', endTime: '19:00', days: [0, 2] });
+  const run = v({ id: 'r', taskId: 'r', title: 'Corsa', time: '18:30', days: [1] });
+  const vac = v({ id: 'x', taskId: 'x', plan: 'vacation', days: [], title: 'Spiaggia', time: '18:00' });
+  const all = [gym, run, vac];
+  // fissa del lunedì alle 18:15: sovrapposta alla Palestra (lun), non alla Corsa (mar) né alla vacanza
+  assert.deepEqual(findOverlaps(v({ id: 'n', taskId: 'n', time: '18:15', days: [0] }), all, T).map(o => o.title), ['Palestra']);
+  // temporanea solo martedì: incontra la Corsa
+  assert.deepEqual(findOverlaps(tmp({ id: 'n', taskId: 'n', time: '18:30', start: '2026-12-29', end: '2026-12-29' }), all, T).map(o => o.title), ['Corsa']);
+  // vacanza: solo con le vacanze
+  assert.deepEqual(findOverlaps(v({ id: 'n', taskId: 'n', plan: 'vacation', days: [], time: '18:00' }), all, T).map(o => o.title), ['Spiaggia']);
+  // senza ora di inizio: nessun avviso; la modifica di se stessa non conta
+  assert.deepEqual(findOverlaps(tmp({ time: '' }), all, T), []);
+  assert.deepEqual(findOverlaps({ ...gym, id: 'g2' }, all, T), []);
+  // temporanee con date che non si toccano: nessun avviso
+  const a = tmp({ id: 'a', taskId: 'a', title: 'A', start: '2026-12-01', end: '2026-12-05', time: '10:00' });
+  assert.deepEqual(findOverlaps(tmp({ id: 'b', taskId: 'b', start: '2026-12-10', end: '2026-12-12', time: '10:00' }), [a], '2026-11-30'), []);
+});

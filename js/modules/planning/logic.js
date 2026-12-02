@@ -73,3 +73,16 @@ export function motivation(pct, total, inProgress = false) {
   if (pct >= 50) return 'Buon passo: con un piccolo sforzo in più puoi salire ancora.';
   return 'Si riparte da qui: ogni spunta è un passo avanti.';
 }
+
+// ---- Giornata di oggi ----
+// "In corso": attività non completate la cui fascia (inizio–fine) comprende l'ora attuale.
+// "Prossima": la prima attività non completata che inizia dopo l'ora attuale. Orari 'HH:MM' locali.
+export function nowMarks(items, isDone, now) {
+  const open = items.filter(i => i.kind === 'task' && !isDone(i));
+  return {
+    current: open.filter(i => i.time && i.endTime && i.time <= now && now < i.endTime).map(i => i.id),
+    next: open.filter(i => i.time && i.time > now).sort((a, b) => a.time.localeCompare(b.time))[0]?.id || null
+  };
+}
+// Attività del giorno ancora da spuntare (per "Segna tutte completate").
+export const pendingTasks = (p, checks, key) => p.tasks.filter(i => !checks.has(checkKey(key, i.kind, i.id)));

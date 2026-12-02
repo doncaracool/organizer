@@ -9,3 +9,5 @@ export const weekdayIndex = k => (parseKey(k).getDay() + 6) % 7; // 0 = lunedì
 export const weekStart = k => addDays(k, -weekdayIndex(k));
 export const monthRange = mk => { const [y, m] = mk.split('-').map(Number); return { first: `${mk}-01`, last: dateKey(new Date(y, m, 0)) }; };
 export const shiftMonth = (mk, n) => { const [y, m] = mk.split('-').map(Number); return dateKey(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+// Ora locale del dispositivo come 'HH:MM' (mai UTC): confrontabile come stringa con gli orari delle attività.
+export const timeKey = (d = new Date()) => `${p(d.getHours())}:${p(d.getMinutes())}`;

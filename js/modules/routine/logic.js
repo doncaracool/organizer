@@ -7,7 +7,7 @@
 // `endTime` sempre facoltativa: se c'è anche l'inizio deve venire dopo, da sola vale come "fino alle".
 // I record precedenti senza orario o senza `endTime` restano validi: compaiono in fondo, "senza orario".
 // Le date sono chiavi locali 'YYYY-MM-DD' (core/dates.js): si confrontano come stringhe, mai via UTC.
-import { WEEKDAYS, addDays } from '../../core/dates.js';
+import { WEEKDAYS, addDays, weekdayIndex } from '../../core/dates.js';
 import { currentVersions, editVersion as editPlan, endVersion as endPlan, isValidOn } from '../../core/versions.js';
 export { currentVersions, editPlan, endPlan };
 
@@ -58,4 +58,55 @@ export const tempState = (v, today) => v.end < today ? 'conclusa' : v.start > to
 export function endTemp(cur, today) {
   if (cur.start >= today || cur.end < today) return { del: [cur.id] };
   return { put: [{ ...cur, end: addDays(today, -1) }] };
+}
+
+// ---- Duplica e "Trasforma in fissa" ----
+// Valori precompilati per una NUOVA attività (nessun id): la scheda li mostra e si salvano come sempre.
+export const duplicatePreset = v => ({
+  plan: v.plan, title: `${v.title} (copia)`, time: v.time || '', endTime: v.endTime || '',
+  days: [...(v.days || [])], start: v.start, end: v.end
+});
+// Da Temporanea o Vacanza a Fissa: stessi orari; giorni della temporanea, altrimenti tutti.
+// L'ora di inizio, se manca, la chiede la scheda (per le Fisse è obbligatoria).
+export const fixedPreset = v => ({
+  plan: 'week', title: v.title, time: v.time || '', endTime: v.endTime || '',
+  days: v.plan === 'temp' && v.days?.length ? [...v.days] : [0, 1, 2, 3, 4, 5, 6]
+});
+
+// ---- Sovrapposizioni orarie (avviso informativo, non blocca il salvataggio) ----
+const ALL = [0, 1, 2, 3, 4, 5, 6];
+const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+// Due fasce si sovrappongono se si intersecano; senza ora di fine un'attività è un istante:
+// conta se coincide con l'altro inizio o cade dentro l'altra fascia.
+export function timesOverlap(a, b) {
+  if (!a.time || !b.time) return false;
+  const as = toMin(a.time), bs = toMin(b.time);
+  const ae = a.endTime ? toMin(a.endTime) : null, be = b.endTime ? toMin(b.endTime) : null;
+  if (ae === null && be === null) return as === bs;
+  if (ae === null) return as >= bs && as < be;
+  if (be === null) return bs >= as && bs < ae;
+  return as < be && bs < ae;
+}
+// Giorni della settimana in cui una temporanea cade davvero (intervalli brevi non coprono tutta la settimana).
+function tempWeekdays(v) {
+  const out = new Set();
+  for (let k = v.start, i = 0; k <= v.end && i < 7; k = addDays(k, 1), i++) out.add(weekdayIndex(k));
+  return [...out].filter(d => !v.days?.length || v.days.includes(d));
+}
+const weekdaysOf = v => v.plan === 'temp' ? tempWeekdays(v) : v.plan === 'week' ? v.days : ALL;
+// Possono trovarsi nello stesso giorno? Vacanza solo con vacanza; temporanee con fisse e temporanee
+// (fuori vacanza), purché abbiano un giorno in comune e, tra temporanee, date che si intersecano.
+function canMeet(a, b, today) {
+  if ((a.plan === 'vacation') !== (b.plan === 'vacation')) return false;
+  if (a.plan === 'vacation') return true;
+  if (!weekdaysOf(a).some(d => weekdaysOf(b).includes(d))) return false;
+  if (a.plan === 'temp' && b.plan === 'temp') return a.start <= b.end && b.start <= a.end;
+  const t = a.plan === 'temp' ? a : b.plan === 'temp' ? b : null;
+  return !t || t.end >= today;
+}
+// Attività attive (versioni correnti) che si sovrappongono a `rec`, esclusa `rec` stessa.
+export function findOverlaps(rec, all, today) {
+  if (!rec.time) return [];
+  return currentVersions(all).filter(o => o.active && o.taskId !== rec.taskId && (o.plan !== 'temp' || o.end >= today)
+    && canMeet(rec, o, today) && timesOverlap(rec, o)).sort(byTime);
 }

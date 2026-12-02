@@ -85,3 +85,7 @@ test('promemoria in monthView: domani compare, pagata sparisce, altri mesi mai',
   const v31 = monthView([ex({ id: 'z', dueDay: 31 })], [], '2026-11', new Date(2026, 10, 29));
   assert.equal(v31.items[0].soon, 'Scade domani');
 });
+import { timeKey } from '../js/core/dates.js';
+test('ora locale HH:MM', () => {
+  assert.equal(timeKey(new Date(2026, 11, 2, 7, 5)), '07:05'); assert.equal(timeKey(new Date(2026, 11, 2, 23, 59)), '23:59');
+});
