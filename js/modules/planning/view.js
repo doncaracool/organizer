@@ -6,6 +6,7 @@ import { esc, openSheet, closeSheet, sheetAction, delegate, isSheetOpen } from '
 import { repairVersions } from '../../core/versions.js';
 import { tasksHtml, taskForm } from './tasks.js';
 import { loadDiet, dayInfo, dietDayForm, loadSupplements } from '../diet/api.js';
+import { loadNotes, notesOn, setNoteDone } from '../todo/api.js';
 import { dietTag, dietLine } from './diet.js';
 
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
@@ -17,10 +18,10 @@ function weekLabel(ws) {
 
 export async function mount(root) {
   const today = () => dateKey(new Date());
-  let sel = today(), tasks = [], supps = [], checks = new Set(), periods = [], mode = 'week', rep = today().slice(0, 7);
+  let sel = today(), tasks = [], supps = [], notes = [], checks = new Set(), periods = [], mode = 'week', rep = today().slice(0, 7);
   // Carica tutto; ripara eventuali versioni duplicate delle attività lasciate da doppi tocchi nelle versioni precedenti.
   const load = async () => {
-    [tasks, supps, checks, periods] = await Promise.all([routine.list(), loadSupplements(), repo.listKeys(), repo.listPeriods()]);
+    [tasks, supps, checks, periods, notes] = await Promise.all([routine.list(), loadSupplements(), repo.listKeys(), repo.listPeriods(), loadNotes()]);
     const fix = repairVersions(tasks);
     if (fix.put.length || fix.del.length) { await routine.apply(fix); tasks = await routine.list(); }
     // Dieta: letta dal modulo diet (dietDay); un errore lì non deve bloccare il Planning.
@@ -72,17 +73,20 @@ export async function mount(root) {
     const open = future ? [] : pendingTasks(cur.p, checks, sel);
     const bulk = open.length > 1 ? `<button class="bulk" data-doneall="1">Segna tutte completate <span>${open.length} attività</span></button>` : '';
     // Righe della giornata: servono solo alla spunta. Le attività mostrano l'orario a sinistra.
+    // Voci di Note: spunta = voce completata anche in Note (non usa l'archivio delle spunte del Planning).
     const row = it => {
-      const on = checks.has(checkKey(sel, it.kind, it.id));
+      const on = it.kind === 'note' ? it.done : checks.has(checkKey(sel, it.kind, it.id));
       return `<li class="row${on ? ' done' : ''}" data-k="${it.kind}" data-id="${it.id}">
         <button class="chk${on ? ' on' : ''}"${future ? ' disabled' : ''} aria-label="${on ? 'Segna da fare' : 'Segna completata'}: ${esc(it.title)}">${on ? '✓' : ''}</button>
         ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.time && it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
         <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div><span class="pills col">${badge(it)}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
     };
     const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
+    // Note spuntabili con scadenza previste quel giorno (regole nel modulo Note); fuori dal conteggio di avanzamento.
+    const dayNotes = notesOn(notes, sel), notesHtml = dayNotes.length ? sec('Note in scadenza', dayNotes) : '';
     const body = total
-      ? (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) + bulk : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('')
-      : `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella sezione Integratori.'}</p>`;
+      ? (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) + bulk : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('') + notesHtml
+      : notesHtml || `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella sezione Integratori.'}</p>`;
     const summary = future ? 'Giorno non ancora arrivato: potrai spuntare da quel giorno.'
       : total ? `${cur.pr.done} di ${total} completate` : '';
     root.innerHTML = `<div class="ttlrow"><h1 class="ttl">Planning</h1><button id="vac" class="vacbtn${vacNow ? ' on' : ''}">${vacNow ? 'Vacanza attiva' : 'Vacanza'}</button></div>
@@ -151,6 +155,10 @@ export async function mount(root) {
     if (d.rnav || el.id === 'rtoday') { rep = d.rnav ? shiftMonth(rep, +d.rnav) : today().slice(0, 7); return render(); }
     if (d.nav || d.day || el.id === 'today') { sel = d.nav ? addDays(sel, 7 * +d.nav) : d.day || today(); return render(); }
     if (sel > today()) return; // niente spunte nei giorni futuri
+    if (d.k === 'note') { // voce di Note: completa/riapre la voce stessa, con il giorno selezionato come giorno di completamento
+      const it = notes.find(i => i.id === d.id);
+      await setNoteDone(d.id, !it?.done, sel); notes = await loadNotes(); return render();
+    }
     const key = checkKey(sel, d.k, d.id), on = !checks.has(key);
     await repo.setDone({ key, date: sel, kind: d.k, itemId: d.id }, on);
     on ? checks.add(key) : checks.delete(key);

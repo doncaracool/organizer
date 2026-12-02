@@ -11,3 +11,6 @@ export const monthRange = mk => { const [y, m] = mk.split('-').map(Number); retu
 export const shiftMonth = (mk, n) => { const [y, m] = mk.split('-').map(Number); return dateKey(new Date(y, m - 1 + n, 1)).slice(0, 7); };
 // Ora locale del dispositivo come 'HH:MM' (mai UTC): confrontabile come stringa con gli orari delle attività.
 export const timeKey = (d = new Date()) => `${p(d.getHours())}:${p(d.getMinutes())}`;
+// Giorni di calendario da `a` a `b` (chiavi locali AAAA-MM-GG). Calcolato in UTC sui soli numeri della data:
+// nessun effetto di ora legale o fuso orario. Positivo se b è dopo a.
+export const dayDiff = (a, b) => { const n = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d); }; return Math.round((n(b) - n(a)) / 864e5); };

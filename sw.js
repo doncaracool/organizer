@@ -4,7 +4,7 @@
 // moduli di versioni diverse e bloccare l'app). Una nuova versione si pubblica cambiando CACHE:
 // il browser installa il nuovo service worker, che prende il controllo e la pagina si ricarica una volta.
 // Tieni CACHE allineata a APP_VERSION in js/core/version.js (lo verifica un test).
-const CACHE = 'organizer-v30';
+const CACHE = 'organizer-v31';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/main.js',
   'js/core/backup.js', 'js/core/dates.js', 'js/core/db.js', 'js/core/router.js', 'js/core/ui.js', 'js/core/version.js', 'js/core/versions.js',
   'js/modules/fixed-expenses/index.js', 'js/modules/fixed-expenses/logic.js', 'js/modules/fixed-expenses/repo.js', 'js/modules/fixed-expenses/view.js',
@@ -14,7 +14,7 @@ const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/ma
   'js/modules/supplements/index.js', 'js/modules/supplements/repo.js',
   'js/modules/diet/index.js', 'js/modules/diet/api.js', 'js/modules/diet/logic.js', 'js/modules/diet/repo.js', 'js/modules/diet/view.js',
   'js/modules/diet/supplements.js', 'js/modules/diet/supplements-view.js',
-  'js/modules/todo/index.js', 'js/modules/todo/logic.js', 'js/modules/todo/repo.js', 'js/modules/todo/view.js',
+  'js/modules/todo/index.js', 'js/modules/todo/logic.js', 'js/modules/todo/repo.js', 'js/modules/todo/view.js', 'js/modules/todo/api.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

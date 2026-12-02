@@ -1,0 +1,146 @@
+// Note (v31, prima "Da fare"): rinomina, voci spuntabili e note in sola lettura, filtri, frequenze nel Planning, backup.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fakeIDB } from './fake-idb.js';
+import { validate, sections, dueCount, kindOf, stepOf, repeatLabel, filterItems, counts, showsOn, notesOn, setDone, doneDay, createdDay } from '../js/modules/todo/logic.js';
+import { dayDiff, addDays } from '../js/core/dates.js';
+
+const i = (o = {}) => ({ id: 'a', title: 'Rinnovare l\'assicurazione', note: '', due: '', done: false, doneAt: null, order: 1, ...o });
+const T = '2026-12-10';
+const days = (it, from, to) => { const out = []; for (let k = from; k <= to; k = addDays(k, 1)) if (showsOn(it, k)) out.push(k); return out; };
+
+test('rinomina: scheda "Note", stesso id/archivio, #/todo e #/notes funzionano', async () => {
+  const m = (await import('../js/modules/todo/index.js')).default;
+  assert.deepEqual([m.id, m.tabLabel, m.title], ['todo', 'Note', 'Note']);
+  assert.ok(m.aliases.includes('notes'));
+  assert.deepEqual(m.stores, [{ name: 'todo.items', keyPath: 'id' }]);
+  assert.match(readFileSync(new URL('../js/modules/todo/view.js', import.meta.url), 'utf8'), /<h1 class="ttl">Note<\/h1>/);
+  assert.match(readFileSync(new URL('../js/core/router.js', import.meta.url), 'utf8'), /x\.aliases\?\.includes\(id\)/);
+});
+
+test('voci delle versioni precedenti: restano spuntabili, solo il giorno della scadenza', () => {
+  const old = i({ due: T });
+  assert.equal(kindOf(old), 'todo'); assert.equal(stepOf(old), 0); assert.equal(repeatLabel(old), '');
+  assert.deepEqual(validate(old), []);
+  assert.equal(dueCount([old], T), 1);
+  assert.equal(doneDay(i({ done: true, doneAt: new Date(2026, 11, 9, 23, 30).toISOString() })), '2026-12-09'); // giorno locale
+  assert.equal(createdDay(i({ order: new Date(2026, 11, 1, 9).getTime() })), '2026-12-01');
+  assert.equal(createdDay(i({ order: 3 })), null);
+});
+
+test('validazione: titolo, tipo, data, frequenza e "ogni X giorni" intero 1–365', () => {
+  assert.match(validate(i({ title: '', kind: 'note' }))[0], /titolo della nota/);
+  assert.match(validate(i({ title: '' }))[0], /fare o ricordare/);
+  assert.equal(validate(i({ due: '10/12/2026' })).length, 1);
+  assert.deepEqual(validate(i({ due: T, repeat: 'custom', every: 3 })), []);
+  for (const every of [0, -1, 1.5, NaN, null, 366]) assert.match(validate(i({ due: T, repeat: 'custom', every }))[0], /ogni quanti giorni/, String(every));
+  assert.match(validate(i({ due: T, repeat: 'mensile' }))[0], /Frequenza/);
+});
+
+test('note in sola lettura: fuori da sezioni spuntabili, badge e scadenze', () => {
+  const list = [i({ id: 'n', kind: 'note', note: 'Codice cancello 1234', order: 5 }), i({ id: 'm', kind: 'note', order: 9 }), i({ id: 't', due: T })];
+  const s = sections(list, T);
+  assert.deepEqual(s.readOnly.map(x => x.id), ['m', 'n']);
+  assert.deepEqual(s.today.map(x => x.id), ['t']); assert.equal(s.nodate.length, 0);
+  assert.equal(dueCount([...list, i({ id: 'x', kind: 'note', due: T })], T), 1);
+  assert.deepEqual(notesOn([i({ kind: 'note', due: T, repeat: 'daily' })], T), []);
+});
+
+test('filtri rapidi: Tutte, Spuntabili, Solo lettura', () => {
+  const list = [i({ id: 'a' }), i({ id: 'b', kind: 'note' }), i({ id: 'c', due: T }), i({ id: 'd', kind: 'note' })];
+  assert.deepEqual(filterItems(list, 'all').map(x => x.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(filterItems(list, 'todo').map(x => x.id), ['a', 'c']);
+  assert.deepEqual(filterItems(list, 'note').map(x => x.id), ['b', 'd']);
+  assert.deepEqual(counts(list), { all: 4, todo: 2, note: 2 });
+});
+
+test('frequenze nel Planning: solo scadenza, ogni giorno, ogni 2 giorni, ogni settimana, ogni X', () => {
+  const base = { due: '2026-12-20', createdOn: '2026-12-01' };
+  assert.deepEqual(days(i(base), '2026-11-25', '2026-12-31'), ['2026-12-20']);
+  assert.equal(days(i({ ...base, repeat: 'daily' }), '2026-11-25', '2026-12-31').length, 20); // 1–20 dicembre
+  assert.deepEqual(days(i({ ...base, repeat: '2d' }), '2026-12-12', '2026-12-31'), ['2026-12-12', '2026-12-14', '2026-12-16', '2026-12-18', '2026-12-20']);
+  assert.deepEqual(days(i({ ...base, repeat: 'weekly' }), '2026-11-25', '2026-12-31'), ['2026-12-06', '2026-12-13', '2026-12-20']);
+  assert.deepEqual(days(i({ ...base, repeat: 'custom', every: 5 }), '2026-11-25', '2026-12-31'), ['2026-12-05', '2026-12-10', '2026-12-15', '2026-12-20']);
+  assert.deepEqual(days(i({ ...base, repeat: 'custom', every: 1 }), '2026-12-18', '2026-12-31'), ['2026-12-18', '2026-12-19', '2026-12-20']);
+  assert.deepEqual(days(i({ ...base, repeat: 'custom', every: 100 }), '2026-11-01', '2026-12-31'), ['2026-12-20']);
+  assert.deepEqual([repeatLabel(i({ ...base, repeat: 'weekly' })), repeatLabel(i({ ...base, repeat: 'custom', every: 7 })), repeatLabel(i({ ...base, repeat: '2d' }))],
+    ['ogni settimana', 'ogni 7 giorni', 'ogni 2 giorni']);
+  // "ogni X" rovinato (backup ritoccato): solo il giorno della scadenza, nessun errore
+  assert.deepEqual(days(i({ ...base, repeat: 'custom', every: 'tre' }), '2026-12-01', '2026-12-31'), ['2026-12-20']);
+});
+
+test('frequenze: fine mese, anno bisestile, cambio anno, ora legale', () => {
+  assert.deepEqual(days(i({ due: '2028-03-01', repeat: 'custom', every: 2, createdOn: '2028-02-25' }), '2028-02-20', '2028-03-05'),
+    ['2028-02-26', '2028-02-28', '2028-03-01']); // il 29 febbraio 2028 esiste: 1 marzo − 2 = 28 febbraio
+  assert.deepEqual(days(i({ due: '2027-01-02', repeat: 'weekly', createdOn: '2026-12-01' }), '2026-12-01', '2027-01-10'),
+    ['2026-12-05', '2026-12-12', '2026-12-19', '2026-12-26', '2027-01-02']);
+  assert.deepEqual(days(i({ due: '2027-04-02', repeat: 'custom', every: 3, createdOn: '2027-03-26' }), '2027-03-20', '2027-04-05'),
+    ['2027-03-27', '2027-03-30', '2027-04-02']); // a cavallo del passaggio all'ora legale (28 marzo)
+  assert.equal(dayDiff('2027-03-27', '2027-03-29'), 2); assert.equal(dayDiff('2026-12-31', '2027-01-01'), 1);
+});
+
+test('finestra: dalla creazione alla scadenza inclusa; completata → solo il giorno in cui è stata fatta', () => {
+  const it = i({ due: '2026-12-20', repeat: 'daily', createdOn: '2026-12-15' });
+  assert.equal(showsOn(it, '2026-12-14'), false); assert.equal(showsOn(it, '2026-12-15'), true);
+  assert.equal(showsOn(it, '2026-12-21'), false);                                    // dopo la scadenza non ricompare
+  assert.equal(showsOn(i({ due: '2026-12-20' }), '2026-12-20'), true);              // senza createdOn: nessun limite iniziale
+  const done = setDone(it, true, '2026-12-17');
+  assert.deepEqual([done.done, done.doneOn], [true, '2026-12-17']);
+  assert.deepEqual(days(done, '2026-12-10', '2026-12-31'), ['2026-12-17']);          // spuntata quel giorno, poi sparisce
+  assert.deepEqual(notesOn([done], '2026-12-17').map(x => x.done), [true]);
+  const reopened = setDone(done, false, '2026-12-17');
+  assert.deepEqual([reopened.done, reopened.doneAt, reopened.doneOn], [false, null, null]);
+  assert.equal(days(reopened, '2026-12-10', '2026-12-31').length, 6);
+});
+
+test('Planning: solo voci spuntabili con scadenza, pronte da mostrare', () => {
+  const list = [i({ id: 'a', due: '2026-12-12', repeat: 'daily', order: 2, note: 'chiamare' }), i({ id: 'b', due: T, order: 1 }),
+    i({ id: 'c' }), i({ id: 'd', kind: 'note', due: T }), i({ id: 'e', due: '2026-12-09' })];
+  const out = notesOn(list, T);
+  assert.deepEqual(out.map(x => x.id), ['b', 'a']);
+  assert.deepEqual(out[0], { kind: 'note', id: 'b', title: list[1].title, done: false, sub: 'scade oggi' });
+  assert.match(out[1].sub, /^scade sabato 12 dic · ogni giorno · chiamare$/);
+  assert.deepEqual(notesOn(undefined, T), []);
+});
+
+test('Planning: usa solo todo/api.js, spunta che completa in Note, futuro bloccato, fuori dal conteggio', () => {
+  const view = readFileSync(new URL('../js/modules/planning/view.js', import.meta.url), 'utf8');
+  const logic = readFileSync(new URL('../js/modules/planning/logic.js', import.meta.url), 'utf8');
+  assert.match(view, /from '\.\.\/todo\/api\.js'/);
+  assert.doesNotMatch(view + logic, /todo\/(logic|repo)\.js|showsOn|stepOf/);
+  assert.doesNotMatch(logic, /notes/);                                               // avanzamento: solo attività e integratori
+  const guard = view.indexOf("if (sel > today()) return;"), handler = view.indexOf("if (d.k === 'note')");
+  assert.ok(guard > 0 && handler > guard, 'il blocco dei giorni futuri viene prima della spunta delle Note');
+  assert.match(view, /setNoteDone\(d\.id, !it\?\.done, sel\)/);
+  assert.match(view, /it\.kind === 'note' \? it\.done/);
+  assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /'js\/modules\/todo\/api\.js'/);
+});
+
+test('repository e backup: vecchio backup importato senza perdite, nuovi campi nel giro completo, spunta dal Planning', async () => {
+  globalThis.indexedDB = fakeIDB();
+  globalThis.window = { dispatchEvent() {} };
+  const db = await import('../js/core/db.js'), mod = (await import('../js/modules/todo/index.js')).default;
+  const api = await import('../js/modules/todo/api.js'), { exportAll, importAll } = await import('../js/core/backup.js');
+  await db.initDb([{ name: 'meta', keyPath: 'k' }, ...mod.stores]);
+  const oldBackup = { schemaVersion: 1, modules: { todo: { items: [i({ id: 'o1', due: T }), i({ id: 'o2', done: true, doneAt: '2026-12-01T10:00:00.000Z' })] } } };
+  await importAll(JSON.stringify(oldBackup), [mod]);
+  let list = await api.loadNotes();
+  assert.equal(list.length, 2); assert.ok(list.every(x => kindOf(x) === 'todo'));
+  assert.deepEqual(api.notesOn(list, T).map(x => x.id), ['o1']);
+  // nuove voci con i nuovi campi
+  await importAll(JSON.stringify({ schemaVersion: 1, modules: { todo: { items: [...list,
+    i({ id: 'n1', kind: 'note', note: 'Wi-Fi ospiti: ...' }), i({ id: 'r1', due: '2026-12-20', repeat: 'custom', every: 5, createdOn: '2026-12-01' })] } } }), [mod]);
+  // spunta dal Planning: la voce risulta completata anche in Note
+  await api.setNoteDone('r1', true, '2026-12-15');
+  const json = JSON.stringify(await exportAll([mod]));
+  await importAll(JSON.stringify({ schemaVersion: 1, modules: { todo: {} } }), [mod]); // import tollerante (nessuna voce)
+  assert.equal((await api.loadNotes()).length, 0);
+  await importAll(json, [mod]);
+  list = await api.loadNotes();
+  const r1 = list.find(x => x.id === 'r1');
+  assert.deepEqual([r1.done, r1.doneOn, r1.repeat, r1.every], [true, '2026-12-15', 'custom', 5]);
+  assert.equal(kindOf(list.find(x => x.id === 'n1')), 'note');
+  assert.equal(sections(list, T).done.some(x => x.id === 'r1'), true);
+  await assert.rejects(api.setNoteDone('manca', true, T), /non trovata/);
+});

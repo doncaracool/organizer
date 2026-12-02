@@ -12,7 +12,7 @@ import diet from './modules/diet/index.js';
 
 // Ordine = ordine delle schede. Un nuovo modulo = una cartella in modules/ + una riga qui.
 // `routine` e `supplements` sono moduli solo dati (nessuna scheda): tengono gli archivi di attività e integratori,
-// gestiti dalle schede Planning e Dieta. Schede visibili: Spese, Planning, Dieta, Da fare.
+// gestiti dalle schede Planning e Dieta. Schede visibili: Spese, Planning, Dieta, Note.
 const modules = [fixedExpenses, planning, diet, todo, supplements, routine];
 let show;
 const $ = s => document.querySelector(s);

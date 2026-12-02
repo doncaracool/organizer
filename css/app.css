@@ -278,3 +278,7 @@ details.hw .sheetlinks{margin:4px 0 8px}
 .pd span{flex:1;min-width:0;font-size:15px;color:var(--tx)}
 .sheet .pd input:not([type=checkbox]):not([type=file]):not([type=radio]){width:96px;flex:0 0 96px;margin:0;text-align:center}
 .pd.off span{opacity:.45}
+/* Note: filtro con contatori, note in sola lettura (testo intero), testo lungo nella scheda */
+.seg .cnt{font-size:12px;font-weight:600;opacity:.75;margin-left:2px}
+.ronote p{margin:4px 0 0;font-size:15px;line-height:1.45;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere}
+.sheet textarea{display:block;width:100%;min-height:88px;margin-top:4px;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--bg);color:var(--tx);font:inherit;resize:vertical}
