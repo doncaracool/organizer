@@ -261,3 +261,8 @@ details.hw summary .pill{flex:none}
 .hdays li{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:2px 8px;padding:6px 0;border-top:1px solid var(--ln)}
 .hdays li small{grid-column:2/4;color:var(--mu)}
 .hdays b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+/* Storico Dieta: intestazione di ogni dieta (nome + "Corrente") e pulizia */
+.hhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:22px 0 8px}
+.hhead h3{margin:0;min-width:0;overflow-wrap:anywhere}
+details.hw .sheetlinks{margin:4px 0 8px}
+

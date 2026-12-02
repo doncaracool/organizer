@@ -6,8 +6,10 @@ export const stores = [{ name: P, keyPath: 'id' }, { name: T, keyPath: 'date' },
 
 export const listProtocols = () => db.getAll(P);
 export const saveProtocol = p => db.put(P, p);
-// La dieta corrente è l'ultima creata.
-export const currentProtocol = list => [...list].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0] || null;
+// La dieta corrente è l'ultima creata tra quelle non archiviate. `archived` si mette alle diete rimaste quando
+// si elimina quella corrente: così una dieta vecchia non torna attiva da sola. Campo assente = non archiviata.
+export const currentProtocol = list => [...list].filter(p => !p.archived)
+  .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0] || null;
 
 export const listDayTypes = () => db.getAll(T);
 // Assegnazione esplicita della tipologia a un giorno; code null = torna automatica.
@@ -22,6 +24,24 @@ export async function addSnapshots(list) {
   const have = new Set((await listSnapshots()).map(s => s.key));
   const fresh = list.filter(s => !have.has(s.key));
   if (fresh.length) await db.bulkPut(W, fresh);
+}
+
+// Elimina una settimana fotografata: la sostituisce con la sua "lapide" (vedi logic.weekTombstone).
+export const deleteWeek = tomb => db.put(W, tomb);
+// Elimina un'intera dieta: la configurazione e SOLO le sue settimane. Le altre diete restano intatte.
+// Se era la corrente: si tolgono anche le tipologie scelte a mano e le altre diete vengono archiviate.
+// Ordine pensato per le interruzioni: archiviare prima e cancellare la dieta per ultima lascia sempre uno stato valido.
+export async function deleteDiet(id) {
+  const all = await listProtocols(), wasCurrent = currentProtocol(all)?.id === id;
+  if (wasCurrent) {
+    const others = all.filter(p => p.id !== id && !p.archived).map(p => ({ ...p, archived: true }));
+    if (others.length) await db.bulkPut(P, others);
+  }
+  const keys = (await listSnapshots()).filter(s => s.protocolId === id).map(s => s.key);
+  if (keys.length) await db.bulkDel(W, keys);
+  await db.del(P, id);
+  if (wasCurrent) await db.clear(T);
+  return wasCurrent;
 }
 
 export const exportData = async () => ({ protocols: await listProtocols(), dayTypes: await listDayTypes(), weeks: await listSnapshots() });

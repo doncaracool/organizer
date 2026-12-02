@@ -153,7 +153,9 @@ export function dietDay(s, date) {
   if (!p) return null;
   const w = weekIndex(p, date);
   const snap = w >= 0 ? s.snapshots?.get(`${p.id}|${w}`) : null;
-  const frozen = snap?.days.find(d => d.date === date);
+  // Settimana eliminata dallo storico: quei giorni restano senza dati (nessun ricalcolo).
+  if (snap?.deleted) return null;
+  const frozen = Array.isArray(snap?.days) ? snap.days.find(d => d.date === date) : null;
   if (frozen) return { ...frozen, week: w, weekNumber: w + 1, frozen: true };
   const status = statusOn(p, date, s.today);
   if (status === 'removed') return null; // dieta tolta: da quel giorno nessun dato
@@ -230,18 +232,27 @@ export const markSeen = (p, key) => (p.seenReminders || []).includes(key) ? p : 
 
 // ---- Storico: righe pronte da mostrare, ricavate SOLO dalle fotografie (immutabili) ----
 // Variazione di una settimana = differenza di livello rispetto alla settimana fotografata precedente × variazione salvata.
+// Le settimane eliminate (e i record senza giorni, es. da un backup corrotto) non compaiono.
+// La variazione si calcola solo rispetto alla settimana immediatamente precedente: dopo un buco resta null.
 export function historyRows(snaps) {
-  const sorted = [...snaps].sort((a, b) => a.week - b.week);
+  const sorted = [...snaps].filter(h => !h.deleted && Array.isArray(h.days)).sort((a, b) => a.week - b.week);
   return sorted.map((h, i) => {
-    const prev = sorted[i - 1];
+    const prev = sorted[i - 1]?.week === h.week - 1 ? sorted[i - 1] : null;
     const count = st => h.days.filter(d => d.status === st).length;
     const vacDays = h.days.filter(d => d.type === VACATION);
     return { key: h.key, week: h.week, weekNumber: h.week + 1, from: h.from, to: h.to, partial: !!h.partial, paused: !!h.paused,
-      level: h.level, delta: h.delta, change: prev ? (h.level - prev.level) * h.delta : 0, first: !prev,
+      level: h.level, delta: h.delta, change: prev ? (h.level - prev.level) * h.delta : h.week === 0 ? 0 : null, first: h.week === 0,
       kcalByType: h.kcalByType, vacationKcal: h.vacationKcal ?? vacDays[0]?.kcal ?? null, vacationDays: vacDays.length,
       blockedDays: count('blocked'), suspendedDays: count('suspended'), terminatedDays: count('terminated'), days: h.days };
   });
 }
+
+// ---- Pulizia dello storico ----
+// Settimana eliminata = "lapide": stessa chiave, niente giorni. Resta salvata (anche nel backup) così la
+// settimana non viene più fotografata di nuovo e i suoi giorni non vengono ricalcolati.
+export const weekTombstone = (snap, today) => ({ key: snap.key, protocolId: snap.protocolId, protocolName: snap.protocolName,
+  week: snap.week, from: snap.from, to: snap.to, deleted: true, deletedAt: today });
+export const deletedWeeks = snaps => snaps.filter(h => h.deleted).length;
 
 // ---- Promemoria in-app (nessuna notifica push): calcolati per oggi, chiusi uno per uno dall'utente ----
 // Ogni avviso ha una chiave stabile: chiuso una volta non ricompare (salvata in `seenReminders`).

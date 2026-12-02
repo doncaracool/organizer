@@ -64,5 +64,6 @@ export const put = (s, v) => tx(s, 'readwrite', st => st.put(v));
 export const del = (s, k) => tx(s, 'readwrite', st => st.delete(k));
 export const clear = s => tx(s, 'readwrite', st => st.clear());
 export const bulkPut = (s, arr) => tx(s, 'readwrite', st => { arr.forEach(v => st.put(v)); });
+export const bulkDel = (s, keys) => tx(s, 'readwrite', st => { keys.forEach(k => st.delete(k)); });
 export const getMeta = async k => (await tx('meta', 'readonly', st => st.get(k)))?.v;
 export const setMeta = (k, v) => put('meta', { k, v });

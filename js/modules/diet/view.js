@@ -4,7 +4,7 @@ import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
 import * as planning from '../planning/repo.js';
 import { DIET_TYPES, STATUS_LABELS, SOURCE_LABELS, VACATION, defaultDayTypes, parseKcal, validateProtocol, dietDay, dietSummary,
-  pauseFrom, resumeFrom, terminateFrom, removeFrom, markSeen, reminders, historyRows, onDate, fromDate } from './logic.js';
+  pauseFrom, resumeFrom, terminateFrom, removeFrom, markSeen, reminders, historyRows, weekTombstone, deletedWeeks, onDate, fromDate } from './logic.js';
 import { currentVersions } from '../routine/logic.js';
 import { loadDiet, dietDayForm } from './api.js';
 import { WEEKDAYS, dateKey, addDays, parseKey } from '../../core/dates.js';
@@ -36,12 +36,16 @@ export async function mount(root) {
 
   function render() {
     const p = protocol();
-    if (!p) {
+    // Senza dieta corrente lo Storico resta raggiungibile se ci sono diete o settimane passate da consultare/eliminare.
+    const hasPast = protocols.length > 0 || snapshots.size > 0;
+    if (!p && !hasPast) {
       root.innerHTML = `<h1 class="ttl">Dieta</h1><p class="empty">Nessuna dieta impostata. Configura tipo, date e kcal per tipologia di giorno.</p>
         <div class="btns"><button class="btn pri" data-config="new">Imposta la dieta</button></div>`;
       return;
     }
-    root.innerHTML = `<h1 class="ttl">Dieta</h1>${seg()}${mode === 'history' ? historyHtml(p) : todayHtml(p)}`;
+    const empty = `<p class="empty">Nessuna dieta attiva. Le diete precedenti sono nello Storico.</p>
+      <div class="btns"><button class="btn pri" data-config="new">Imposta una nuova dieta</button></div>`;
+    root.innerHTML = `<h1 class="ttl">Dieta</h1>${seg()}${mode === 'history' ? historyHtml(p) : p ? todayHtml(p) : empty}`;
   }
 
   // Avvisi in-app: chiudibili uno per uno (la chiusura si salva nella dieta e quindi anche nel backup).
@@ -90,17 +94,22 @@ export async function mount(root) {
   function historyHtml(cur) {
     const groups = new Map();
     for (const h of snapshots.values()) { if (!groups.has(h.protocolId)) groups.set(h.protocolId, []); groups.get(h.protocolId).push(h); }
-    const ids = [cur.id, ...[...groups.keys()].filter(id => id !== cur.id)];
+    // Ordine: corrente, poi le altre diete dalla più recente, poi eventuali settimane rimaste senza dieta (da backup).
+    const others = protocols.filter(p => p.id !== cur?.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).map(p => p.id);
+    const ids = [...new Set([...(cur ? [cur.id] : []), ...others, ...groups.keys()])];
     const t = today();
     const head = p => {
-      if (!p) return '';
+      if (!p) return '<p class="sub">Configurazione non più presente: restano solo le settimane fotografate.</p>';
       const sum = dietSummary({ protocol: p, today: t });
+      // Una dieta non corrente e mai chiusa è stata sostituita da una più recente (o la corrente è stata eliminata).
       const end = p.removedAt ? `tolta ${onDate(p.removedAt, true)}` : p.terminatedAt ? `terminata ${onDate(p.terminatedAt, true)}`
-        : sum.status === 'terminated' ? `conclusa ${onDate(sum.end, true)}` : `in corso, fine prevista ${onDate(sum.end, true)}`;
+        : sum.status === 'terminated' ? `conclusa ${onDate(sum.end, true)}` : p.id !== cur?.id ? 'non più in uso'
+        : `in corso, fine prevista ${onDate(sum.end, true)}`;
       const shift = p.removedAt ? 0 : sum.shiftWeeks;
       return `<p class="sub">${fromDate(p.start, true)}, fine prevista in origine ${onDate(p.plannedEnd, true)}; ${end}${shift ? ` (prolungata di ${shift} ${shift === 1 ? 'settimana' : 'settimane'} per blocchi o sospensioni)` : ''}.</p>`;
     };
-    const change = r => r.first ? 'prima settimana' : r.change ? `${r.change > 0 ? '+' : '−'}${nf(Math.abs(r.change))} kcal` : (r.delta ? 'nessuna variazione' : 'mantenimento');
+    const change = r => r.first ? 'prima settimana' : r.change == null ? 'dopo settimane eliminate'
+      : r.change ? `${r.change > 0 ? '+' : '−'}${nf(Math.abs(r.change))} kcal` : (r.delta ? 'nessuna variazione' : 'mantenimento');
     const week = r => {
       const pills = [r.paused ? '<span class="pill warnp">In pausa</span>' : '', r.partial ? '<span class="pill">Parziale</span>' : ''].join('');
       const notes = [r.blockedDays ? `${r.blockedDays} giorni bloccati` : '', r.suspendedDays ? `${r.suspendedDays} sospesi` : '', r.terminatedDays ? `${r.terminatedDays} dopo la fine` : '',
@@ -108,14 +117,19 @@ export async function mount(root) {
       return `<details class="vv hw"><summary><span><b>Settimana ${r.weekNumber}</b><small>${short(r.from)} – ${short(r.to)}, ${change(r)}</small></span>${pills}</summary>
         <div class="hk">${Object.entries(r.kcalByType).map(([c, k]) => `<span><em>${esc(c)}</em>${nf(k)}</span>`).join('')}${r.vacationKcal != null ? `<span><em>Vacanza</em>${nf(r.vacationKcal)}</span>` : ''}</div>
         ${notes ? `<p class="sub">${notes}.</p>` : ''}
-        <ul class="hdays">${r.days.map(d => `<li><span>${fmt(d.date, { weekday: 'short', day: 'numeric' })}</span><b>${d.type === VACATION ? 'Vacanza' : esc(d.type ?? '–')}</b><span>${d.kcal == null ? (d.status === 'suspended' ? 'sospesa' : '–') : `${nf(d.kcal)} kcal`}</span>${d.tasks?.length ? `<small>${esc(d.tasks.join(', '))}</small>` : ''}</li>`).join('')}</ul></details>`;
+        <ul class="hdays">${r.days.map(d => `<li><span>${fmt(d.date, { weekday: 'short', day: 'numeric' })}</span><b>${d.type === VACATION ? 'Vacanza' : esc(d.type ?? '–')}</b><span>${d.kcal == null ? (d.status === 'suspended' ? 'sospesa' : '–') : `${nf(d.kcal)} kcal`}</span>${d.tasks?.length ? `<small>${esc(d.tasks.join(', '))}</small>` : ''}</li>`).join('')}</ul>
+        <div class="sheetlinks"><button class="lnk dan" data-delweek="${esc(r.key)}">Elimina questa settimana</button></div></details>`;
     };
-    const body = ids.filter(id => groups.has(id) || id === cur.id).map(id => {
-      const p = protocols.find(x => x.id === id), rows = historyRows(groups.get(id) || []).reverse();
-      const name = p?.name || groups.get(id)?.[0]?.protocolName || 'Dieta precedente';
-      return `<h3>${esc(name)}</h3>${head(p)}${rows.length ? `<div class="vlist">${rows.map(week).join('')}</div>` : '<p class="empty slim">Nessuna settimana conclusa finora.</p>'}`;
+    const body = ids.map(id => {
+      const p = protocols.find(x => x.id === id), g = groups.get(id) || [], rows = historyRows(g).reverse(), gone = deletedWeeks(g);
+      const name = p?.name || g[0]?.protocolName || 'Dieta precedente';
+      const badge = id === cur?.id ? '<span class="pill ok">Corrente</span>' : '';
+      return `<div class="hhead"><h3>${esc(name)}</h3>${badge}</div>${head(p)}
+        ${gone ? `<p class="sub">${gone} ${gone === 1 ? 'settimana eliminata' : 'settimane eliminate'} dallo storico.</p>` : ''}
+        ${rows.length ? `<div class="vlist">${rows.map(week).join('')}</div>` : '<p class="empty slim">Nessuna settimana conclusa da mostrare.</p>'}
+        <div class="sheetlinks"><button class="lnk dan" data-deldiet="${esc(id)}">Elimina ${id === cur?.id ? 'la dieta corrente' : 'questa dieta'}</button></div>`;
     }).join('');
-    return `${body}<p class="sub">Le settimane fotografate non cambiano più: né modifiche alla configurazione, né blocchi, né la rimozione della dieta le riscrivono.</p>`;
+    return `${body || '<p class="empty">Nessuna dieta nello storico.</p>'}<p class="sub">Le settimane fotografate non cambiano più: né modifiche alla configurazione, né blocchi, né la rimozione della dieta le riscrivono. Si possono solo eliminare.</p>`;
   }
 
   // ---- Azioni di stato (con conferma) ----
@@ -144,6 +158,44 @@ export async function mount(root) {
       closeSheet(); await load();
     });
   }
+  // ---- Eliminazioni dallo Storico (scheda di conferma + sheetAction: niente doppi tocchi) ----
+  function deleteWeekForm(key) {
+    const snap = snapshots.get(key);
+    if (!snap || snap.deleted) throw new Error('settimana non trovata: forse è già stata eliminata');
+    const name = protocols.find(x => x.id === snap.protocolId)?.name || snap.protocolName || 'dieta';
+    const sh = openSheet(`<h2>Elimina la settimana ${snap.week + 1}</h2>
+      <p class="hint">Settimana dal ${short(snap.from)} al ${short(snap.to)} di "${esc(name)}". Sparisce dallo storico e quei giorni restano senza dati,
+        anche nel Planning: non vengono ricalcolati. Le altre settimane e le altre diete non cambiano. L'operazione non si annulla
+        (se serve, ripristina un backup).</p>
+      <p class="err" role="alert"></p><div class="btns"><button class="btn dan" id="del">Elimina la settimana</button></div>`);
+    sh.querySelector('#del').onclick = sheetAction(sh, async () => {
+      await repo.deleteWeek(weekTombstone(snap, today()));
+      closeSheet(); await load();
+    });
+  }
+  function deleteDietForm(id) {
+    const p = protocols.find(x => x.id === id), cur = protocol()?.id === id;
+    const weeks = [...snapshots.values()].filter(h => h.protocolId === id && !h.deleted).length;
+    const name = p?.name || [...snapshots.values()].find(h => h.protocolId === id)?.protocolName || 'Dieta precedente';
+    const st = cur ? dietSummary(state())?.status : null, live = st && !['terminated', 'removed'].includes(st);
+    const what = cur ? `<p class="hint"><b>È la dieta ${live ? 'attiva' : 'corrente'}.</b> Si eliminano configurazione, ${weeks} ${weeks === 1 ? 'settimana fotografata' : 'settimane fotografate'}
+        e tutte le tipologie scelte a mano. Da subito la scheda Dieta e il Planning non mostrano più kcal né tipologie: restano solo gli altri dati dell'app.
+        Le diete precedenti restano nello storico ma nessuna torna attiva: potrai impostarne una nuova.</p>
+        <label class="sw"><input type="checkbox" id="ok"> Ho capito, elimina la dieta corrente</label>`
+      : `<p class="hint">Si eliminano la configurazione e ${weeks} ${weeks === 1 ? 'settimana fotografata' : 'settimane fotografate'} di questa dieta. La dieta corrente e le altre non cambiano.</p>`;
+    const sh = openSheet(`<h2>Elimina "${esc(name)}"</h2>${what}
+      <p class="hint">L'operazione non si annulla (se serve, ripristina un backup).</p>
+      <p class="err" role="alert"></p><div class="btns"><button class="btn dan" id="del">Elimina la dieta</button></div>`);
+    // Dieta corrente: il pulsante si abilita solo dopo la spunta di conferma.
+    const btn = sh.querySelector('#del'), ok = sh.querySelector('#ok');
+    if (ok) { btn.disabled = true; ok.addEventListener('change', () => { btn.disabled = !ok.checked; }); }
+    btn.onclick = sheetAction(sh, async () => {
+      if (cur && !ok.checked) throw new Error('spunta la conferma per eliminare la dieta corrente');
+      await repo.deleteDiet(id);
+      closeSheet(); await load();
+    });
+  }
+
   // Chiude un avviso: resta chiuso (salvato nella dieta) e il badge della scheda si aggiorna.
   async function dismiss(key) {
     await repo.saveProtocol(markSeen(protocol(), key));
@@ -213,8 +265,10 @@ export async function mount(root) {
     });
   }
 
-  delegate(root, '[data-mode],[data-seen],[data-remove],[data-act],[data-day],[data-config]', el => {
+  delegate(root, '[data-mode],[data-seen],[data-remove],[data-act],[data-day],[data-config],[data-delweek],[data-deldiet]', el => {
     const d = el.dataset;
+    if (d.delweek) return deleteWeekForm(d.delweek);
+    if (d.deldiet) return deleteDietForm(d.deldiet);
     if (d.mode) { mode = d.mode; render(); return window.scrollTo(0, 0); }
     if (d.seen) return dismiss(d.seen);
     if (d.remove) return removeForm();
