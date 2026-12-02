@@ -3,7 +3,7 @@
 // Ogni pulsante delle schede passa da sheetAction: niente doppi salvataggi, errori mostrati nella scheda.
 import * as repo from './repo.js';
 import { parseEuro, monthKey, formatEuro } from './logic.js';
-import { MODES, EXTRA_KINDS, currentOf, first, validateIncome, validateBucket, validateExtra, parsePercent, computeMonth, goalStatus, startOf } from './budget.js';
+import { MODES, EXTRA_KINDS, currentOf, first, validateIncome, validateBucket, validateExtra, parsePercent, computeMonth, goalStatus, startOf, pendingDeposits } from './budget.js';
 import { monthName, monthShort, kindLabel } from './budget-view.js';
 import { editVersion, endVersion, currentVersions } from '../../core/versions.js';
 import { openSheet, closeSheet, sheetAction, esc } from '../../core/ui.js';
@@ -159,5 +159,17 @@ export async function toggleDeposit(getState, taskId, done) {
     if (!r || r.amount <= 0) return;
     await repo.saveDeposit(taskId, s.month, r.amount);
   }
+  await done();
+}
+
+// "Segna tutto versato": tutte le quote rimanenti del mese, dopo conferma. Mai nei mesi futuri.
+export async function depositAll(getState, done) {
+  const s = getState();
+  if (s.month > monthKey()) return;
+  const list = pendingDeposits(s, s.month);
+  if (!list.length) return;
+  const total = list.reduce((a, r) => a + r.amount, 0);
+  if (!confirm(`Segnare come versate ${list.length === 1 ? 'la quota rimanente' : `le ${list.length} quote rimanenti`} di ${monthName(s.month)} (${formatEuro(total)})?`)) return;
+  await repo.saveDeposits(s.month, list);
   await done();
 }

@@ -56,3 +56,9 @@ test('spunta pagata: mese corrente e passati sì, futuri no (salvo annullare)', 
   assert.ok(canTogglePaid('2027-01', true, '2026-12'));
   assert.ok(isFutureMonth('2027-01', '2026-12')); assert.ok(!isFutureMonth('2026-12', '2026-12'));
 });
+import { dueSoonLabel } from '../js/modules/fixed-expenses/logic.js';
+test('promemoria scadenze: oggi ed entro 3 giorni', () => {
+  assert.equal(dueSoonLabel(10, 10), 'Scade oggi'); assert.equal(dueSoonLabel(11, 10), 'Scade domani');
+  assert.equal(dueSoonLabel(12, 10), 'Tra 2 giorni'); assert.equal(dueSoonLabel(13, 10), 'Tra 3 giorni');
+  assert.equal(dueSoonLabel(14, 10), ''); assert.equal(dueSoonLabel(9, 10), '');
+});

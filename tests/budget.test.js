@@ -236,3 +236,10 @@ test('consuntivo dell\'anno: mesi senza entrate né spunte non contano', () => {
   const y = yearActual(st({ income: [inc({ validFrom: '2026-03-01' })] }), 2026, '2026-04');
   assert.equal(y.tot.months, 2); assert.equal(y.rows[0].active, false);
 });
+import { pendingDeposits } from '../js/modules/fixed-expenses/budget.js';
+test('quote da versare: esclude quelle già spuntate, "Il resto" e importi a zero', () => {
+  const s = st({ buckets: [bk(), bk({ id: 'b2', taskId: 'b2', order: 2, value: 5000 }), bk({ id: 'b3', taskId: 'b3', order: 3, mode: 'rest', value: 0 })] });
+  assert.deepEqual(pendingDeposits(s, '2026-06').map(r => r.taskId), ['b1', 'b2']);
+  assert.deepEqual(pendingDeposits({ ...s, deposits: [dep('b1', '2026-06', 20000)] }, '2026-06').map(r => r.taskId), ['b2']);
+  assert.deepEqual(pendingDeposits(st({ income: [] }), '2026-06'), []);
+});

@@ -1,10 +1,10 @@
 import * as repo from './repo.js';
-import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory, isFutureMonth, canTogglePaid } from './logic.js';
+import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory, isFutureMonth, canTogglePaid, dueSoonLabel } from './logic.js';
 import { openSheet, closeSheet, sheetAction, toast, errorText, esc } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { actualMonth } from './budget.js';
 import { balanceHtml, yearHtml, monthShort } from './budget-view.js';
-import { incomeForm, bucketForm, extraForm, toggleDeposit } from './budget-forms.js';
+import { incomeForm, bucketForm, extraForm, toggleDeposit, depositAll } from './budget-forms.js';
 
 const hue = c => `hsl(${(CATEGORIES.indexOf(c) + 1) * 47 + 150} 55% 48%)`;
 const monthLabel = k => { const [y, m] = k.split('-'); return new Date(y, m - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); };
@@ -38,15 +38,20 @@ export async function mount(root) {
     const meta = (i, cat = true) => [`giorno ${i.day}`, cat ? i.category : '', i.cadence > 1 ? CADENCES[i.cadence].toLowerCase() : '',
       i.remaining == null ? '' : i.remaining === 1 ? 'ultima rata' : `${i.remaining} rate rimaste`].filter(Boolean).join(', ');
     // Mesi futuri: cerchio disattivato ed etichetta "Prevista", come il versato nel Bilancio.
-    const future = isFutureMonth(month);
+    const future = isFutureMonth(month), isCur = month === monthKey(), todayDay = new Date().getDate();
     const row = (i, cat = true) => {
       const can = canTogglePaid(month, i.paid);
+      // Promemoria: nel mese corrente, spese non pagate in scadenza oggi o nei prossimi 3 giorni.
+      const soon = isCur && !i.paid ? dueSoonLabel(i.day, todayDay) : '';
       return `<li class="row${i.overdue ? ' late' : ''}${i.paid ? ' done' : ''}" data-edit="${i.id}">
       <button class="chk${i.paid ? ' on' : ''}"${can ? ` data-pay="${i.id}"` : ' disabled'} aria-label="${!can ? 'Mese futuro, non ancora pagabile' : i.paid ? 'Segna da pagare' : 'Segna pagata'}: ${esc(i.name)}">${i.paid ? '✓' : ''}</button>
       <div class="grow"><b>${esc(i.name)}</b><small>${i.overdue ? 'Scaduta, ' : ''}${esc(meta(i, cat))}</small></div>
-      ${future && !i.paid ? `<span class="amt col"><span>${formatEuro(i.amount)}</span><span class="pill">Prevista</span></span>` : `<span class="amt">${formatEuro(i.amount)}</span>`}</li>`;
+      ${future && !i.paid ? `<span class="amt col"><span>${formatEuro(i.amount)}</span><span class="pill">Prevista</span></span>`
+        : soon ? `<span class="amt col"><span>${formatEuro(i.amount)}</span><span class="pill soon">${soon}</span></span>`
+        : `<span class="amt">${formatEuro(i.amount)}</span>`}</li>`;
     };
     // Da pagare: sottogruppi per categoria con subtotale; Pagate in una sezione a scomparsa.
+    const bulkPay = !future && todo.length > 1 ? `<button class="bulk" data-payall="1">Segna tutte pagate <span>${todo.length} spese, ${formatEuro(v.toPay)}</span></button>` : '';
     const todoHtml = todo.length ? `<h3>${future ? 'In programma' : 'Da pagare'}</h3>${groupByCategory(todo).map(g => `<h4 class="cathead"><s style="background:${hue(g.category)}"></s><span>${esc(g.category)}</span><b>${formatEuro(g.total)}</b></h4><ul class="list">${g.items.map(i => row(i, false)).join('')}</ul>`).join('')}`
       : v.items.length ? '<p class="allpaid">Tutto pagato questo mese.</p>' : '';
     const doneHtml = done.length ? `<details class="paid"><summary>Pagate (${done.length}), ${formatEuro(v.paidTotal)}</summary><ul class="list">${done.map(i => row(i)).join('')}</ul></details>` : '';
@@ -64,7 +69,7 @@ export async function mount(root) {
              <p class="spendline" data-mode="bilancio">Spendibile liberamente ${month === monthKey() ? 'questo mese' : 'nel mese'} <b class="${act.spendable < 0 ? 'neg' : ''}">${formatEuro(act.spendable)}</b></p>`) : ''}
         <div class="bar" aria-hidden="true">${v.byCategory.map(c => `<i style="flex:${c.total};background:${hue(c.category)}"></i>`).join('')}</div>
         ${cats}</section>
-      ${v.items.length ? todoHtml + doneHtml : '<p class="empty">Nessuna spesa in questo mese. Tocca + per aggiungerne una.</p>'}
+      ${v.items.length ? todoHtml + bulkPay + doneHtml : '<p class="empty">Nessuna spesa in questo mese. Tocca + per aggiungerne una.</p>'}
       ${endingHtml}
       ${off.length ? `<details><summary>Sospese (${off.length})</summary><ul class="list">${off.map(e => `<li class="row" data-edit="${e.id}"><div class="grow"><b>${esc(e.name)}</b><small>${esc(e.category)}</small></div><span class="amt">${formatEuro(e.amount)}</span></li>`).join('')}</ul></details>` : ''}
       <button id="add" class="fab" aria-label="Nuova spesa">+</button>`;
@@ -72,7 +77,7 @@ export async function mount(root) {
 
   // Un solo gestore per tutti i tocchi della vista (delegazione): il contenuto viene ridisegnato spesso,
   // il gestore no. Le azioni sono in ordine di specificità: un pulsante dentro una riga vince sulla riga.
-  const ACTIONS = '[data-dep],[data-pay],[data-mode],[data-goto],[data-acc],[data-nav],#today,[data-income],[data-addx],[data-extra],#addb,[data-bucket],[data-edit],#add';
+  const ACTIONS = '[data-payall],[data-depall],[data-dep],[data-pay],[data-mode],[data-goto],[data-acc],[data-nav],#today,[data-income],[data-addx],[data-extra],#addb,[data-bucket],[data-edit],#add';
   // Cambia mese, vista o tipo di accumulo e ridisegna.
   const go = (changes, top = false) => {
     if (changes.month) month = changes.month;
@@ -83,6 +88,8 @@ export async function mount(root) {
   };
   async function act(el) {
     const d = el.dataset;
+    if (d.payall) return payAll();
+    if (d.depall) return depositAll(bstate, load);
     if (d.dep) return toggleDeposit(bstate, d.dep, load);
     if (d.pay) {
       if (!canTogglePaid(month, isPaid(d.pay))) return; // difesa: niente spunte nei mesi futuri
@@ -101,6 +108,16 @@ export async function mount(root) {
     if (d.bucket) return bucketForm(bstate, d.bucket, load);
     if (d.edit) return form(expenses.find(x => x.id === d.edit));
     if (el.id === 'add') return form();
+  }
+  // "Segna tutte pagate": tutte le spese rimanenti del mese, dopo conferma. Mai nei mesi futuri.
+  async function payAll() {
+    if (isFutureMonth(month)) return;
+    const todo = monthView(expenses, payments, month).items.filter(i => !i.paid);
+    if (!todo.length) return;
+    const total = todo.reduce((t, i) => t + i.amount, 0);
+    if (!confirm(`Segnare come pagate ${todo.length === 1 ? 'la spesa rimanente' : `le ${todo.length} spese rimanenti`} di ${monthLabel(month)} (${formatEuro(total)})?`)) return;
+    await repo.setPaidMany(todo.map(i => i.id), month);
+    await load();
   }
   let busy = false; // evita due salvataggi in parallelo per tocchi rapidi
   root.onclick = async e => {

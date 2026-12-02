@@ -79,3 +79,11 @@ export function groupByCategory(items) {
 // In un mese futuro si può solo annullare una spunta già presente (dati di versioni precedenti).
 export const isFutureMonth = (mk, current = monthKey()) => mk > current;
 export const canTogglePaid = (mk, paid, current = monthKey()) => !isFutureMonth(mk, current) || paid;
+
+// Promemoria scadenze: per una spesa non pagata del mese corrente, etichetta se il giorno di addebito
+// è oggi o entro i prossimi `days` giorni (le scadute hanno già la loro indicazione).
+export function dueSoonLabel(day, todayDay, days = 3) {
+  const diff = day - todayDay;
+  if (diff < 0 || diff > days) return '';
+  return diff === 0 ? 'Scade oggi' : diff === 1 ? 'Scade domani' : `Tra ${diff} giorni`;
+}

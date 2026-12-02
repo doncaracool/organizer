@@ -201,3 +201,11 @@ export function yearActual(s, yr, current) {
   }
   return { rows, tot, byBucket };
 }
+
+// Quote del mese ancora da versare (voci risparmio non spuntate, con importo previsto > 0).
+export function pendingDeposits(s, mk) {
+  const m = computeMonth(s, mk);
+  if (!m.hasIncome) return [];
+  const done = new Set((s.deposits || []).filter(d => d.month === mk).map(d => d.taskId));
+  return spendableOf(m).saves.filter(r => !done.has(r.taskId) && r.amount > 0).map(r => ({ taskId: r.taskId, name: r.name, amount: r.amount }));
+}

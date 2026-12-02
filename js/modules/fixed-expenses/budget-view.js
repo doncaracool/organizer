@@ -1,6 +1,6 @@
 // Viste "Bilancio" e "Anno" del modulo Spese: solo HTML, i calcoli stanno in budget.js.
 import { monthView, formatEuro, monthKey, addMonths } from './logic.js';
-import { computeMonth, monthSeries, accumulate, depositsSum, spendableOf, goalStatus, latestOf, startOf, currentOf, formatPercent, actualMonth, yearActual } from './budget.js';
+import { pendingDeposits, computeMonth, monthSeries, accumulate, depositsSum, spendableOf, goalStatus, latestOf, startOf, currentOf, formatPercent, actualMonth, yearActual } from './budget.js';
 import { currentVersions } from '../../core/versions.js';
 import { esc } from '../../core/ui.js';
 
@@ -110,6 +110,8 @@ export function balanceHtml(s) {
   };
   const doneSaves = sp.saves.filter(r => deps.has(r.taskId));
   const paidTotal = doneSaves.reduce((a, r) => a + deps.get(r.taskId).amount, 0);
+  const pend = future ? [] : pendingDeposits(s, s.month);
+  const bulkDep = pend.length > 1 ? `<button class="bulk" data-depall="1">Segna tutte versate <span>${pend.length} quote, ${formatEuro(pend.reduce((t, r) => t + r.amount, 0))}</span></button>` : '';
   const depSummary = sp.saves.length && !future
     ? `<p class="sub">Versato ${formatEuro(paidTotal)} di ${formatEuro(sp.savesTotal)}, ${doneSaves.length} ${doneSaves.length === 1 ? 'voce' : 'voci'} su ${sp.saves.length}.</p>
       <p class="sub">Tocca una voce per segnarla versata o annullare. Le voci si modificano dall'Accumulo.</p>` : '';
@@ -139,7 +141,7 @@ export function balanceHtml(s) {
     <p class="sub">Quote del piano mensile: scalano dal disponibile solo quando le spunti come versate.</p>
     ${segs ? `<div class="bar" aria-hidden="true">${segs}</div>` : ''}${warn}${over}
     ${m.percentOver ? `<p class="sub neg">Le percentuali superano il 100% (${formatPercent(m.percentSum)}).</p>` : ''}
-    ${sp.saves.length ? `<ul class="list">${sp.saves.map(saveRow).join('')}</ul>${depSummary}${note}`
+    ${sp.saves.length ? `<ul class="list">${sp.saves.map(saveRow).join('')}</ul>${bulkDep}${depSummary}${note}`
       : '<p class="sub">Nessuna voce di risparmio: tocca + per crearne una, ad esempio un fondo emergenza.</p>'}
     ${accumulationHtml(s)}
     ${off.length ? `<details><summary>Voci sospese (${off.length})</summary><ul class="list">${off.map(b => `<li class="row" data-bucket="${b.taskId}"><div class="grow"><b>${esc(b.name)}</b><small>${modeLabel(b)}, tocca per riattivarla o modificarla</small></div></li>`).join('')}</ul></details>` : ''}

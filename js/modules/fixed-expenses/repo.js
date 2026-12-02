@@ -9,6 +9,8 @@ export const listBuckets = () => db.getAll(B);
 export const listExtras = () => db.getAll(X);
 export const listDeposits = () => db.getAll(D);
 // Versamento reale di una voce in un mese: l'importo è salvato al momento della spunta e non segue i ricalcoli.
+// In blocco (una sola transazione): segna versate più quote dello stesso mese. items = [{ taskId, amount }]
+export const saveDeposits = (month, items) => { const at = new Date().toISOString(); return db.bulkPut(D, items.map(i => ({ key: `${i.taskId}|${month}`, taskId: i.taskId, month, amount: i.amount, paidAt: at }))); };
 export const saveDeposit = (taskId, month, amount) => db.put(D, { key: `${taskId}|${month}`, taskId, month, amount, paidAt: new Date().toISOString() });
 export const removeDeposit = (taskId, month) => db.del(D, `${taskId}|${month}`);
 export const saveExpense = e => db.put(E, e);
@@ -16,6 +18,8 @@ export async function removeExpense(id) {
   await db.del(E, id);
   for (const p of (await listPayments()).filter(p => p.expenseId === id)) await db.del(P, p.key);
 }
+// In blocco (una sola transazione): segna pagate più spese dello stesso mese.
+export const setPaidMany = (ids, month) => { const at = new Date().toISOString(); return db.bulkPut(P, ids.map(id => ({ key: `${id}|${month}`, expenseId: id, month, paidAt: at }))); };
 export const setPaid = (expenseId, month, paid) => paid
   ? db.put(P, { key: `${expenseId}|${month}`, expenseId, month, paidAt: new Date().toISOString() })
   : db.del(P, `${expenseId}|${month}`);
