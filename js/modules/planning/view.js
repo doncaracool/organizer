@@ -6,7 +6,7 @@ import { esc, openSheet, closeSheet, sheetAction, delegate, isSheetOpen } from '
 import { repairVersions } from '../../core/versions.js';
 import { tasksHtml, taskForm } from './tasks.js';
 import { loadDiet, dayInfo, dietDayForm, loadSupplements } from '../diet/api.js';
-import { loadNotes, notesOn, setNoteDone } from '../todo/api.js';
+import { loadNotes, notesOn, setNoteDone, dueCount } from '../todo/api.js';
 import { dietTag, dietLine } from './diet.js';
 
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
@@ -63,7 +63,7 @@ export async function mount(root) {
     const wk = rangeProgress({ tasks, supps, checks, periods }, ws, addDays(ws, 6));
     const days = [0, 1, 2, 3, 4, 5, 6].map(i => {
       const k = addDays(ws, i), vac = isVacation(periods, k), p = dayPlan(tasks, supps, k, i, vac ? 'vacation' : 'week');
-      return { k, i, p, vac, pr: dayProgress(p, checks, k) };
+      return { k, i, p, vac, pr: dayProgress(p, checks, k), due: dueCount(notes, k) }; // due = note che scadono quel giorno
     });
     const cur = days[weekdayIndex(sel)], total = allItems(cur.p).length;
     // Solo oggi: "In corso" e "Prossima" con l'ora locale del dispositivo.
@@ -74,18 +74,18 @@ export async function mount(root) {
     const bulk = open.length > 1 ? `<button class="bulk" data-doneall="1">Segna tutte completate <span>${open.length} attività</span></button>` : '';
     // Righe della giornata: servono solo alla spunta. Le attività mostrano l'orario a sinistra.
     // Sottotitolo: con la pill "Scade oggi" visibile, il testo non la ripete.
-    const sub = (it, on) => it.urgent && !on ? it.sub.replace(/^Scade oggi( · )?/, '') : it.sub;
+    const sub = (it, on) => it.urgent && !on ? it.sub.replace(/^Scade (oggi|questo giorno)( · )?/, '') : it.sub;
     // Voci di Note: spunta = voce completata anche in Note (non usa l'archivio delle spunte del Planning).
     const row = it => {
       const on = it.kind === 'note' ? it.done : checks.has(checkKey(sel, it.kind, it.id));
       return `<li class="row${on ? ' done' : ''}${it.urgent && !on ? ' urgent' : ''}" data-k="${it.kind}" data-id="${it.id}">
         <button class="chk${on ? ' on' : ''}"${future ? ' disabled' : ''} aria-label="${on ? 'Segna da fare' : 'Segna completata'}: ${esc(it.title)}">${on ? '✓' : ''}</button>
         ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.time && it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
-        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : sub(it, on) ? `<small${it.kind === 'note' ? ' class="wrap"' : ''}>${esc(sub(it, on))}</small>` : ''}</div><span class="pills col">${badge(it)}${it.urgent && !on ? '<span class="pill urg">Scade oggi</span>' : ''}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
+        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : sub(it, on) ? `<small${it.kind === 'note' ? ' class="wrap"' : ''}>${esc(sub(it, on))}</small>` : ''}</div><span class="pills col">${badge(it)}${it.urgent && !on ? `<span class="pill urg">${it.tag}</span>` : ''}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
     };
     const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
     // Note spuntabili con scadenza previste quel giorno (regole nel modulo Note); fuori dal conteggio di avanzamento.
-    const dayNotes = notesOn(notes, sel), notesHtml = dayNotes.length ? sec('Note in scadenza', dayNotes) : '';
+    const dayNotes = notesOn(notes, sel, t), notesHtml = dayNotes.length ? sec('Note in scadenza', dayNotes) : '';
     const body = total
       ? (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) + bulk : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('') + notesHtml
       : notesHtml || `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella sezione Integratori.'}</p>`;
@@ -93,7 +93,7 @@ export async function mount(root) {
       : total ? `${cur.pr.done} di ${total} completate` : '';
     root.innerHTML = `<div class="ttlrow"><h1 class="ttl">Planning</h1><button id="vac" class="vacbtn${vacNow ? ' on' : ''}">${vacNow ? 'Vacanza attiva' : 'Vacanza'}</button></div>
       ${seg()}<div class="mnav"><button data-nav="-1" aria-label="Settimana precedente">‹</button><button id="today" class="cap wk" aria-label="Torna a oggi">${weekLabel(ws)}</button><button data-nav="1" aria-label="Settimana successiva">›</button></div>
-      ${progressHtml(wk)}<div class="days">${days.map(d => `<button class="day${d.k === t ? ' today' : ''}${d.vac ? ' vac' : ''}${d.pr.total && d.pr.done === d.pr.total ? ' full' : ''}" data-day="${d.k}" aria-pressed="${d.k === sel}" aria-label="${WEEKDAYS_FULL[d.i]} ${+d.k.slice(8)}">
+      ${progressHtml(wk)}<div class="days">${days.map(d => `<button class="day${d.k === t ? ' today' : ''}${d.vac ? ' vac' : ''}${d.pr.total && d.pr.done === d.pr.total ? ' full' : ''}${d.due ? ' due' : ''}" data-day="${d.k}" aria-pressed="${d.k === sel}" aria-label="${WEEKDAYS_FULL[d.i]} ${+d.k.slice(8)}${d.due ? `, ${d.due === 1 ? '1 nota in scadenza' : `${d.due} note in scadenza`}` : ''}">
         <small>${WEEKDAYS[d.i]}</small><b>${+d.k.slice(8)}</b><small>${d.pr.total ? `${d.pr.done}/${d.pr.total}` : '–'}</small>${dietTag(dinfo(d.k))}</button>`).join('')}</div>
       <h2 class="dayhead">${WEEKDAYS_FULL[cur.i]} ${parseKey(sel).getDate()} ${fmt(sel, { month: 'long' })}</h2>${dietLine(dinfo(sel))}
       <p class="sub">${cur.vac ? 'Modalità vacanza. ' : ''}${summary}</p>${body}`;

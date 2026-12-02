@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fakeIDB } from './fake-idb.js';
-import { validate, sections, dueCount, kindOf, stepOf, repeatLabel, filterItems, counts, showsOn, notesOn, setDone, doneDay, createdDay, dueOn } from '../js/modules/todo/logic.js';
+import { validate, sections, dueCount, kindOf, stepOf, repeatLabel, filterItems, counts, showsOn, notesOn, setDone, doneDay, createdDay, dueOn, dueCountOn } from '../js/modules/todo/logic.js';
 import { dayDiff, addDays } from '../js/core/dates.js';
 
 const i = (o = {}) => ({ id: 'a', title: 'Rinnovare l\'assicurazione', note: '', due: '', done: false, doneAt: null, order: 1, ...o });
@@ -99,7 +99,7 @@ test('Planning: solo voci spuntabili con scadenza, pronte da mostrare', () => {
     i({ id: 'c' }), i({ id: 'd', kind: 'note', due: T }), i({ id: 'e', due: '2026-12-09' })];
   const out = notesOn(list, T);
   assert.deepEqual(out.map(x => x.id), ['b', 'a']);
-  assert.deepEqual(out[0], { kind: 'note', id: 'b', title: list[1].title, done: false, urgent: true, sub: 'Scade oggi' });
+  assert.deepEqual(out[0], { kind: 'note', id: 'b', title: list[1].title, done: false, urgent: true, tag: 'Scade oggi', sub: 'Scade oggi' });
   assert.match(out[1].sub, /^Promemoria · scade sabato 12 dic · ogni giorno · chiamare$/);
   assert.equal(out[1].urgent, false);
   assert.deepEqual(notesOn(undefined, T), []);
@@ -168,7 +168,7 @@ test('viste: risalto "Scade oggi" in Note e Planning, promemoria senza risalto',
   assert.match(note, /const urgent = !i\.done && dueOn\(i, t\)/);
   assert.match(note, /urgent \? '<span class="pill urg">Scade oggi<\/span>'/);
   assert.match(plan, /it\.urgent && !on \? ' urgent'/);
-  assert.match(plan, /it\.urgent && !on \? '<span class="pill urg">Scade oggi<\/span>'/);
+  assert.match(plan, /it\.urgent && !on \? `<span class="pill urg">\$\{it\.tag\}<\/span>`/);
   assert.match(css, /\.row\.urgent\{[^}]*var\(--late\)/); assert.match(css, /\.pill\.urg\{/);
   assert.doesNotMatch(note + plan, /toISOString\(\)/);
 });
@@ -188,4 +188,58 @@ test('Da leggere: testo intero, a capo conservati, nessun troncamento', () => {
   for (const [, body] of rules) assert.doesNotMatch(body, /line-clamp|max-height|(^|;)height:|ellipsis|nowrap/);
   // .ronote b vince sulla regola generica (.grow b), che viene prima nel file
   assert.ok(css.indexOf('.ronote .grow b') > css.indexOf('.grow b,.grow small'));
+});
+
+test('Planning: ordine nella sezione "Note in scadenza" — scade oggi in cima, poi promemoria, spuntate in fondo', () => {
+  // ordine di inserimento e scadenze volutamente "contrari": il promemoria più vicino e con order più basso
+  const list = [i({ id: 'p1', due: '2026-12-11', repeat: 'daily', order: 0 }), i({ id: 'p2', due: '2026-12-12', repeat: 'daily', order: 1 }),
+    i({ id: 'u1', due: T, order: 8 }), i({ id: 'u2', due: T, repeat: 'weekly', order: 7 }),
+    setDone(i({ id: 'd1', due: T, order: 2 }), true, T), setDone(i({ id: 'd2', due: '2026-12-15', repeat: 'daily', order: 3 }), true, T)];
+  const out = notesOn(list, T);
+  assert.deepEqual(out.map(x => x.id), ['u2', 'u1', 'p1', 'p2', 'd1', 'd2']);
+  assert.deepEqual(out.map(x => x.urgent && !x.done), [true, true, false, false, false, false]);
+  // spuntata la prima: scende in fondo, l'altra "Scade oggi" resta in cima
+  const after = notesOn(list.map(x => x.id === 'u2' ? setDone(x, true, T) : x), T).map(x => x.id);
+  assert.deepEqual(after.slice(0, 3), ['u1', 'p1', 'p2']); assert.ok(after.indexOf('u2') > 3);
+});
+
+test('Settimana: giorno evidenziato solo con una scadenza aperta proprio quel giorno', () => {
+  const r = i({ id: 'r', due: '2026-12-12', repeat: 'daily', createdOn: '2026-12-01' });
+  assert.equal(dueCountOn([r], '2026-12-10'), 0);                 // promemoria dei giorni prima: nessuna evidenza
+  assert.equal(dueCountOn([r], '2026-12-12'), 1);                 // giorno della scadenza
+  assert.equal(dueCountOn([r, i({ id: 's', due: '2026-12-12' })], '2026-12-12'), 2);
+  assert.equal(dueCountOn([setDone(r, true, '2026-12-11')], '2026-12-12'), 0);  // spuntata → evidenza tolta
+  assert.equal(dueCountOn([{ ...r, due: '2026-12-14' }], '2026-12-12'), 0);     // scadenza spostata
+  assert.equal(dueCountOn([{ ...r, due: '2026-12-14' }], '2026-12-14'), 1);
+  assert.equal(dueCountOn([], '2026-12-12'), 0);                  // eliminata
+  assert.equal(dueCountOn([i({ kind: 'note', due: '2026-12-12' }), i({ id: 'x' })], '2026-12-12'), 0); // sola lettura / senza data
+  assert.equal(dueCountOn([i({ due: '2026-12-01' })], '2026-12-01'), 1);        // giorno passato con voce ancora aperta
+  assert.equal(dueCountOn(undefined, T), 0);
+});
+
+test('Settimana: la vista usa todo/api.js e marca i giorni; stile coerente nei due temi', () => {
+  const plan = readFileSync(new URL('../js/modules/planning/view.js', import.meta.url), 'utf8');
+  const api = readFileSync(new URL('../js/modules/todo/api.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  assert.match(plan, /import \{ loadNotes, notesOn, setNoteDone, dueCount \} from '\.\.\/todo\/api\.js'/);
+  assert.match(plan, /due: dueCount\(notes, k\)/);
+  assert.match(plan, /\$\{d\.due \? ' due' : ''\}/);
+  assert.match(plan, /note in scadenza/);                          // anche per chi usa VoiceOver
+  // dopo una spunta dal Planning la vista ricarica le note e ridisegna (evidenza aggiornata)
+  assert.match(plan, /await setNoteDone\(d\.id, !it\?\.done, sel\); notes = await loadNotes\(\); return render\(\);/);
+  // al rientro nel Planning (dopo modifiche in Note) le note si rileggono
+  assert.match(plan, /loadNotes\(\)\]\);/);
+  assert.match(api, /export const dueCount = \(items, date\) => dueCountOn\(items, date\);/);
+  assert.match(css, /\.day\.due\{outline:2px solid var\(--late\)/);  // --late è definito per tema chiaro e scuro
+  assert.match(css, /\.day\.due::after\{[^}]*background:var\(--late\)/);
+});
+
+test('etichetta: "Scade oggi" solo se il giorno mostrato è oggi, altrimenti "Scade questo giorno"', () => {
+  const it = i({ due: '2026-12-12' });
+  assert.equal(notesOn([it], '2026-12-12', T)[0].tag, 'Scade questo giorno');
+  assert.match(notesOn([it], '2026-12-12', T)[0].sub, /^Scade questo giorno$/);
+  assert.equal(notesOn([it], '2026-12-12', '2026-12-12')[0].tag, 'Scade oggi');
+  assert.equal(notesOn([i({ due: '2026-12-15', repeat: 'daily' })], '2026-12-12', T)[0].tag, '');
+  const plan = readFileSync(new URL('../js/modules/planning/view.js', import.meta.url), 'utf8');
+  assert.match(plan, /notesOn\(notes, sel, t\)/);
 });

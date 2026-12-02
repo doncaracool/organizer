@@ -88,16 +88,24 @@ export function showsOn(i, date) {
 }
 // Scade proprio in quel giorno (data locale): voce prioritaria, non un semplice promemoria.
 export const dueOn = (i, date) => !isNote(i) && i.due === date;
+// Ordine nel Planning: 0 = scade quel giorno e da fare (in cima), 1 = promemoria da fare, 2 = già spuntata (in fondo).
+const rank = (i, date) => i.done ? 2 : dueOn(i, date) ? 0 : 1;
+// Scadenze aperte proprio in quel giorno (non promemoria): servono a evidenziare il giorno nella Settimana del Planning.
+// Spuntata o eliminata → non conta più; vale anche per un giorno passato con la voce ancora aperta (scaduta).
+export const dueCountOn = (items, date) => (items || []).filter(i => dueOn(i, date) && !i.done).length;
 // Voci del giorno per il Planning, già pronte da mostrare. Prima quelle che scadono quel giorno (urgent: "Scade oggi"),
 // poi i promemoria di avvicinamento (ricorrenza), per scadenza più vicina.
-export function notesOn(items, date) {
+// `today` (data locale di oggi) serve solo all'etichetta: "Scade oggi" se il giorno mostrato è oggi, altrimenti
+// "Scade questo giorno" (giorni passati o futuri della Settimana).
+export function notesOn(items, date, today = date) {
   const longDate = k => parseKey(k).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' });
   return (items || []).filter(i => showsOn(i, date))
-    .sort((a, b) => dueOn(b, date) - dueOn(a, date) || a.due.localeCompare(b.due) || a.order - b.order)
+    .sort((a, b) => rank(a, date) - rank(b, date) || a.due.localeCompare(b.due) || a.order - b.order)
     .map(i => {
       const urgent = dueOn(i, date);
-      return { kind: 'note', id: i.id, title: i.title, done: !!i.done, urgent,
-        sub: [urgent ? 'Scade oggi' : `Promemoria · scade ${longDate(i.due)}`, repeatLabel(i), i.note].filter(Boolean).join(' · ') };
+      const tag = urgent ? (date === today ? 'Scade oggi' : 'Scade questo giorno') : '';
+      return { kind: 'note', id: i.id, title: i.title, done: !!i.done, urgent, tag,
+        sub: [urgent ? tag : `Promemoria · scade ${longDate(i.due)}`, repeatLabel(i), i.note].filter(Boolean).join(' · ') };
     });
 }
 // Spunta (da Note o dal Planning): `date` = giorno in cui risulta fatta. Togliere la spunta riapre la voce.
