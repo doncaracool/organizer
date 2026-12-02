@@ -170,3 +170,105 @@ test('backup: export e import tolleranti (backup vecchi senza dieta)', async () 
   await repo.setDayType('2027-01-12', 'PESI'); await repo.setDayType('2027-01-09', null);
   assert.deepEqual((await repo.listDayTypes()).map(x => [x.date, x.code]), [['2027-01-12', 'PESI']]);
 });
+
+// ---- Passo 3: storico, promemoria, togli dieta ----
+import { removeFrom, markSeen, historyRows, reminders, STATUS_LABELS } from '../js/modules/diet/logic.js';
+test('togli dieta: da oggi nessun dato, i giorni passati restano', () => {
+  const p = removeFrom(pauseFrom(P(), 'block', '2027-01-18'), '2027-01-21');
+  assert.deepEqual(p.pauses, [{ kind: 'block', start: '2027-01-18', end: '2027-01-20' }]); // pausa aperta chiusa a ieri
+  const s = S({ protocol: p, today: '2027-01-21' });
+  assert.equal(dietDay(s, '2027-01-21'), null); assert.equal(dietDay(s, '2027-03-01'), null);
+  assert.equal(dietDay(s, '2027-01-19').status, 'blocked');
+  assert.equal(statusOn(p, '2027-01-21', '2027-01-21'), 'removed'); assert.equal(STATUS_LABELS.removed, 'Tolta');
+  assert.deepEqual(dietSummary(s), { status: 'removed', removedAt: '2027-01-21' });
+});
+test('togli dieta: la settimana interrotta si fotografa parziale, le successive mai', () => {
+  const p = removeFrom(P(), '2027-01-21');
+  const snaps = weeksToFreeze(S({ protocol: p, today: '2027-01-21' }));
+  assert.deepEqual(snaps.map(x => [x.week, x.from, x.to, x.partial]), [[0, '2027-01-04', '2027-01-10', false], [1, '2027-01-11', '2027-01-17', false], [2, '2027-01-18', '2027-01-20', true]]);
+  assert.equal(snaps[2].days.length, 3);
+  // mesi dopo: niente di nuovo da fotografare
+  const map = new Map(snaps.map(x => [x.key, x]));
+  assert.deepEqual(weeksToFreeze(S({ protocol: p, today: '2027-03-01', snapshots: map })), []);
+  // rimossa prima dell'inizio: nessuna fotografia
+  assert.deepEqual(weeksToFreeze(S({ protocol: removeFrom(P(), '2027-01-04'), today: '2027-02-01' })), []);
+});
+test('storico immutabile anche dopo blocchi, modifiche e rimozione', () => {
+  const snaps = weeksToFreeze(S({ today: '2027-01-26' }));        // settimane 0, 1, 2
+  const map = new Map(snaps.map(x => [x.key, x]));
+  const later = removeFrom(pauseFrom(P({ delta: 999, dayTypes: [{ code: 'PESI', kcal: 1, taskIds: [] }, { code: 'COMBAT', kcal: 1, taskIds: [] }, { code: 'REST', kcal: 1, taskIds: [] }] }), 'block', '2027-01-05'), '2027-01-26');
+  const s = S({ protocol: later, snapshots: map, today: '2027-02-10' });
+  assert.deepEqual([dietDay(s, '2027-01-11').kcal, dietDay(s, '2027-01-11').status], [2700, 'active']);
+  assert.deepEqual(historyRows(snaps).map(r => r.kcalByType.PESI), historyRows([...map.values()]).map(r => r.kcalByType.PESI));
+  const rest = weeksToFreeze(s);                                  // la settimana 3, interrotta il 26, si fotografa con il solo 25
+  assert.deepEqual(rest.map(x => [x.week, x.from, x.to, x.partial]), [[3, '2027-01-25', '2027-01-25', true]]);
+  assert.equal(rest[0].kcalByType.PESI, 1); // la parziale usa la configurazione in vigore quei giorni; le settimane già fotografate no
+});
+test('storico: settimane, kcal per tipologia e vacanza, variazioni, pause e settimane parziali', () => {
+  const p = P({ pauses: [{ kind: 'block', start: '2027-01-20', end: '2027-01-21' }] });
+  const snaps = weeksToFreeze(S({ protocol: p, today: '2027-02-02', periods: [{ start: '2027-01-12', end: '2027-01-12' }] }));
+  const rows = historyRows(snaps);
+  assert.deepEqual(rows.map(r => [r.weekNumber, r.change]), [[1, 0], [2, 100], [3, 100], [4, 0]]);
+  assert.equal(rows[0].first, true);
+  assert.deepEqual([rows[1].vacationDays, rows[1].vacationKcal], [1, 2400]);
+  assert.deepEqual([rows[2].paused, rows[2].blockedDays], [true, 2]);
+  assert.deepEqual(rows[3].kcalByType, { PESI: 2800, COMBAT: 2700, REST: 2400 }); // dopo il blocco: stesso livello
+  // fotografie vecchie (senza vacationKcal): il valore si ricava dai giorni salvati, senza ricalcolare
+  const old = { ...snaps[1] }; delete old.vacationKcal;
+  assert.equal(historyRows([old])[0].vacationKcal, 2400);
+});
+test('promemoria: preavviso configurabile, ultimo giorno e fine raggiunta', () => {
+  assert.deepEqual(reminders(P(), '2027-03-21').map(r => r.key), ['endsoon|2027-03-28', 'week|10']); // preavviso predefinito: 7 giorni
+  assert.equal(reminders(P(), '2027-03-21')[0].title, 'Fine dieta tra 7 giorni');
+  assert.match(reminders(P(), '2027-03-21')[0].text, /28 marzo/);
+  assert.ok(!reminders(P(), '2027-03-20').some(r => r.key.startsWith('endsoon')));
+  assert.ok(!reminders(P({ reminderDays: 3 }), '2027-03-21').some(r => r.key.startsWith('endsoon')));
+  assert.ok(reminders(P({ reminderDays: 10 }), '2027-03-20').some(r => r.key.startsWith('endsoon')));
+  assert.equal(reminders(P(), '2027-03-28')[0].key, 'endtoday|2027-03-28');
+  assert.deepEqual(reminders(P(), '2027-03-29').map(r => r.key), ['end|2027-03-28']);
+  assert.deepEqual(reminders(terminateFrom(P(), '2027-02-03'), '2027-02-05').map(r => r.key), ['term|2027-02-03']);
+  // la fine spostata dai blocchi sposta anche il preavviso
+  const b = P({ pauses: [{ kind: 'block', start: '2027-01-20', end: '2027-01-21' }] });
+  assert.ok(reminders(b, '2027-03-30').some(r => r.key === 'endsoon|2027-04-04'));
+});
+test('promemoria: nuova settimana, blocco/sospensione e ripresa; chiusi non ricompaiono', () => {
+  const w = reminders(P(), '2027-01-12').find(r => r.key === 'week|1');
+  assert.match(w.text, /^\+100 kcal\. PESI 2700, COMBAT 2600, REST 2300 kcal\.$/);
+  assert.equal(reminders(P(), '2027-01-05').length, 0); // prima settimana: nessun avviso
+  const blocked = pauseFrom(P(), 'block', '2027-01-20');
+  assert.deepEqual(reminders(blocked, '2027-01-22').map(r => r.key), ['pause|2027-01-20']);
+  assert.equal(reminders(pauseFrom(P(), 'suspend', '2027-01-20'), '2027-01-22')[0].title, 'Dieta sospesa');
+  const resumed = resumeFrom(blocked, '2027-01-25');
+  const keys = reminders(resumed, '2027-01-26').map(r => r.key);
+  assert.deepEqual(keys, ['resume|2027-01-24', 'week|3']);
+  assert.match(reminders(resumed, '2027-01-26')[1].text, /nessuna variazione dopo la pausa/);
+  assert.deepEqual(reminders(markSeen(resumed, 'resume|2027-01-24'), '2027-01-26').map(r => r.key), ['week|3']);
+  assert.equal(markSeen(markSeen(P(), 'x'), 'x').seenReminders.length, 1);
+  assert.equal(reminders(P({ maxChangeWeeks: 1 }), '2027-01-19').find(r => r.key === 'week|2').text.startsWith('nessuna variazione: tetto raggiunto'), true);
+  assert.deepEqual(reminders(removeFrom(P(), '2027-01-20'), '2027-01-22'), []);
+});
+test('preavviso: validazione 0–60 giorni', () => {
+  assert.deepEqual(validateProtocol(P({ reminderDays: 0 })), []); assert.deepEqual(validateProtocol(P({ reminderDays: 14 })), []);
+  assert.ok(validateProtocol(P({ reminderDays: 61 })).length); assert.ok(validateProtocol(P({ reminderDays: 2.5 })).length);
+});
+test('backup dopo la rimozione: stato e storico coerenti dopo export e import', async () => {
+  const db = await import('../js/core/db.js'), repo = await import('../js/modules/diet/repo.js');
+  const removed = removeFrom(P(), '2027-01-21');
+  const snaps = weeksToFreeze(S({ protocol: removed, today: '2027-01-21' }));
+  await repo.importData({ protocols: [removed], dayTypes: [], weeks: snaps });
+  const json = JSON.parse(JSON.stringify(await repo.exportData()));
+  await repo.importData({}); await repo.importData(json);
+  const back = await repo.exportData();
+  assert.equal(back.protocols[0].removedAt, '2027-01-21'); assert.equal(back.weeks.length, 3);
+  const s = S({ protocol: back.protocols[0], snapshots: new Map(back.weeks.map(x => [x.key, x])), today: '2027-02-10' });
+  assert.equal(dietDay(s, '2027-02-01'), null); assert.equal(dietDay(s, '2027-01-19').frozen, true);
+  assert.deepEqual(weeksToFreeze(s), []);
+});
+
+import { onDate, fromDate } from '../js/modules/diet/logic.js';
+test('date in italiano con l\'articolo giusto', () => {
+  assert.deepEqual(['2026-12-03', '2026-12-08', '2027-03-11', '2027-05-01'].map(k => onDate(k)), ['il 3 dicembre', "l'8 dicembre", "l'11 marzo", 'il 1° maggio']);
+  assert.deepEqual(['2026-12-03', '2026-12-08', '2027-05-01'].map(k => fromDate(k)), ['Dal 3 dicembre', "Dall'8 dicembre", 'Dal 1° maggio']);
+  assert.equal(onDate('2026-12-08', true), "l'8 dicembre 2026");
+  assert.match(reminders(P(), '2027-03-21')[0].text, /^Fine prevista il 28 marzo\.$/);
+});

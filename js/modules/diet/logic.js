@@ -14,12 +14,15 @@
 // - Tipologia del giorno, in ordine: vacanza > assegnazione esplicita > attività del Planning collegata
 //   (vince la tipologia più in alto nell'elenco) > schema settimanale > tipologia predefinita.
 // - Storico: le settimane concluse si fotografano una volta; da lì il giorno si legge dalla fotografia.
+// - Dieta tolta (`removedAt`): da quel giorno in poi nessun dato (dietDay → null); i giorni precedenti della
+//   settimana in corso vengono fotografati come settimana parziale, lo storico resta intatto.
 import { addDays, parseKey, weekdayIndex } from '../../core/dates.js';
 import { tasksFor } from '../routine/logic.js';
 import { isVacation } from '../planning/logic.js';
 
 export const DIET_TYPES = [['surplus', 'Surplus'], ['deficit', 'Deficit'], ['maintenance', 'Mantenimento']];
-export const STATUS_LABELS = { inactive: 'Non iniziata', active: 'Attiva', suspended: 'Sospesa', blocked: 'Bloccata', terminated: 'Terminata' };
+export const STATUS_LABELS = { inactive: 'Non iniziata', active: 'Attiva', suspended: 'Sospesa', blocked: 'Bloccata', terminated: 'Terminata', removed: 'Tolta' };
+export const DEFAULT_REMINDER_DAYS = 7;
 export const SOURCE_LABELS = { vacation: 'vacanza', explicit: 'scelta a mano', activity: 'da attività', pattern: 'schema settimanale', default: 'predefinita' };
 export const VACATION = 'VACANZA';
 export const defaultDayTypes = () => [
@@ -53,6 +56,7 @@ export function validateProtocol(p) {
   if (!codes.includes(p.defaultType)) er.push('Scegli la tipologia predefinita.');
   if ((p.pattern || []).some(c => c && !codes.includes(c))) er.push('Lo schema settimanale usa una tipologia che non esiste.');
   if (p.vacationKcal != null && !intOk(p.vacationKcal, 1)) er.push('Le kcal della Dieta Vacanza sono un intero maggiore di zero.');
+  if (p.reminderDays != null && (!intOk(p.reminderDays, 0) || p.reminderDays > 60)) er.push('Il preavviso di fine dieta va da 0 a 60 giorni.');
   return er;
 }
 export const signedDelta = p => p.type === 'surplus' ? p.delta : p.type === 'deficit' ? -p.delta : 0;
@@ -117,6 +121,7 @@ export const kcalFor = (p, code, level) => {
 };
 
 export function statusOn(p, date, today) {
+  if (p.removedAt && date >= p.removedAt) return 'removed';
   if (date < p.start) return 'inactive';
   if (p.terminatedAt && date >= p.terminatedAt) return 'terminated';
   if (date > effectiveEnd(p, today).date) return 'terminated';
@@ -150,7 +155,9 @@ export function dietDay(s, date) {
   const snap = w >= 0 ? s.snapshots?.get(`${p.id}|${w}`) : null;
   const frozen = snap?.days.find(d => d.date === date);
   if (frozen) return { ...frozen, week: w, weekNumber: w + 1, frozen: true };
-  const status = statusOn(p, date, s.today), wd = weekdayIndex(date), vac = isVacation(s.periods || [], date);
+  const status = statusOn(p, date, s.today);
+  if (status === 'removed') return null; // dieta tolta: da quel giorno nessun dato
+  const wd = weekdayIndex(date), vac = isVacation(s.periods || [], date);
   const { type, source, tasks } = resolveType(p, date, wd, vac, s.explicit, tasksFor(s.tasks || [], date, wd, vac));
   let kcal = null, level = null;
   if (status !== 'inactive' && status !== 'suspended') {
@@ -168,6 +175,7 @@ export function dietDay(s, date) {
 export function dietSummary(s) {
   const p = s.protocol, today = s.today;
   if (!p) return null;
+  if (p.removedAt && today >= p.removedAt) return { status: 'removed', removedAt: p.removedAt };
   const end = effectiveEnd(p, today), w = weekIndex(p, today), status = statusOn(p, today, today);
   const z = status === 'blocked' ? pauseOn(p, today) : null;
   const level = levelFor(p, Math.max(0, z ? weekIndex(p, z.start) : w), today);
@@ -182,20 +190,27 @@ export function dietSummary(s) {
 // Fotografie delle settimane concluse (fine < oggi) non ancora salvate. Mai ricalcolate dopo.
 export function weeksToFreeze(s) {
   const p = s.protocol, out = [];
-  if (!p || s.today <= p.start) return out;
-  const stop = weekIndex(p, addDays(s.today, -1));
+  // `cap` = primo giorno che non si può ancora fotografare: oggi, o il giorno in cui la dieta è stata tolta.
+  const removed = p?.removedAt && p.removedAt <= s.today;
+  const cap = removed ? p.removedAt : s.today;
+  if (!p || cap <= p.start) return out;
+  const stop = weekIndex(p, addDays(cap, -1));
   const endW = weekIndex(p, effectiveEnd(p, s.today).date);
   for (let w = 0; w <= Math.min(stop, endW); w++) {
     const key = `${p.id}|${w}`, r = weekRange(p, w);
-    if (s.snapshots?.has(key) || r.to >= s.today) continue;
+    if (s.snapshots?.has(key)) continue;
+    // Settimana interrotta dalla rimozione: si conservano i giorni già passati (settimana parziale).
+    const partial = r.to >= cap;
+    if (partial && !removed) continue;
+    const to = partial ? addDays(cap, -1) : r.to;
     const days = [];
-    for (let d = r.from; d <= r.to; d = addDays(d, 1)) {
+    for (let d = r.from; d <= to; d = addDays(d, 1)) {
       const x = dietDay({ ...s, snapshots: null }, d);
       days.push({ date: d, status: x.status, type: x.type, source: x.source, kcal: x.kcal, tasks: x.tasks });
     }
     const level = levelFor(p, w, s.today);
-    out.push({ key, protocolId: p.id, week: w, from: r.from, to: r.to, frozenAt: s.today,
-      paused: pausedWeeks(p, s.today).has(w), level, delta: signedDelta(p),
+    out.push({ key, protocolId: p.id, protocolName: p.name, week: w, from: r.from, to, frozenAt: s.today, partial,
+      paused: pausedWeeks(p, s.today).has(w), level, delta: signedDelta(p), vacationKcal: p.vacationKcal ?? null,
       kcalByType: Object.fromEntries(p.dayTypes.map(t => [t.code, kcalFor(p, t.code, level)])), days });
   }
   return out;
@@ -209,3 +224,64 @@ export function resumeFrom(p, today) {
   return { ...p, pauses };
 }
 export const terminateFrom = (p, today) => ({ ...p, terminatedAt: today, pauses: resumeFrom(p, today).pauses });
+// Togli la dieta da oggi: nessun dato da oggi in poi; pause aperte chiuse a ieri; storico intatto.
+export const removeFrom = (p, today) => ({ ...p, removedAt: today, pauses: resumeFrom(p, today).pauses });
+export const markSeen = (p, key) => (p.seenReminders || []).includes(key) ? p : { ...p, seenReminders: [...(p.seenReminders || []), key] };
+
+// ---- Storico: righe pronte da mostrare, ricavate SOLO dalle fotografie (immutabili) ----
+// Variazione di una settimana = differenza di livello rispetto alla settimana fotografata precedente × variazione salvata.
+export function historyRows(snaps) {
+  const sorted = [...snaps].sort((a, b) => a.week - b.week);
+  return sorted.map((h, i) => {
+    const prev = sorted[i - 1];
+    const count = st => h.days.filter(d => d.status === st).length;
+    const vacDays = h.days.filter(d => d.type === VACATION);
+    return { key: h.key, week: h.week, weekNumber: h.week + 1, from: h.from, to: h.to, partial: !!h.partial, paused: !!h.paused,
+      level: h.level, delta: h.delta, change: prev ? (h.level - prev.level) * h.delta : 0, first: !prev,
+      kcalByType: h.kcalByType, vacationKcal: h.vacationKcal ?? vacDays[0]?.kcal ?? null, vacationDays: vacDays.length,
+      blockedDays: count('blocked'), suspendedDays: count('suspended'), terminatedDays: count('terminated'), days: h.days };
+  });
+}
+
+// ---- Promemoria in-app (nessuna notifica push): calcolati per oggi, chiusi uno per uno dall'utente ----
+// Ogni avviso ha una chiave stabile: chiuso una volta non ricompare (salvata in `seenReminders`).
+// Data con l'articolo corretto in italiano: "il 3 dicembre", "l'8 dicembre", "l'11 marzo", "il 1° maggio".
+export function onDate(k, year = false) {
+  const d = parseKey(k), n = d.getDate();
+  const rest = d.toLocaleDateString('it-IT', year ? { month: 'long', year: 'numeric' } : { month: 'long' });
+  return `${n === 8 || n === 11 ? "l'" : 'il '}${n === 1 ? '1°' : n} ${rest}`;
+}
+// "Dal 3 dicembre", "Dall'8 dicembre", "Dal 1° maggio".
+export const fromDate = (k, year = false) => { const t = onDate(k, year); return t.startsWith("l'") ? `Dall'${t.slice(2)}` : `Dal ${t.slice(3)}`; };
+export function reminders(p, today) {
+  if (!p || (p.removedAt && today >= p.removedAt) || today < p.start) return [];
+  const sum = dietSummary({ protocol: p, today }), out = [];
+  const lead = p.reminderDays ?? DEFAULT_REMINDER_DAYS, left = daysBetween(today, sum.end);
+  if (sum.status === 'terminated') {
+    if (p.terminatedAt && p.terminatedAt <= today) out.push({ key: `term|${p.terminatedAt}`, tone: 'end', title: 'Dieta terminata',
+      text: `Terminata ${onDate(p.terminatedAt)}: nessuna altra variazione automatica; dati e storico restano conservati.` });
+    else out.push({ key: `end|${sum.end}`, tone: 'end', title: 'Dieta conclusa',
+      text: `Fine raggiunta ${onDate(sum.end)}${sum.shiftWeeks ? ` (spostata di ${sum.shiftWeeks} sett.)` : ''}: le kcal restano all'ultimo livello, nessuna altra variazione.` });
+  } else {
+    if (left === 0) out.push({ key: `endtoday|${sum.end}`, tone: 'end', title: 'Ultimo giorno della dieta', text: `Oggi è la fine prevista${sum.shiftWeeks ? ' (già spostata dai blocchi)' : ''}.` });
+    else if (left > 0 && left <= lead) out.push({ key: `endsoon|${sum.end}`, tone: 'soon', title: `Fine dieta tra ${left} ${left === 1 ? 'giorno' : 'giorni'}`,
+      text: `Fine prevista ${onDate(sum.end)}${sum.shiftWeeks ? `, spostata di ${sum.shiftWeeks} sett. dai blocchi` : ''}.` });
+    if (sum.pause) out.push({ key: `pause|${sum.pause.start}`, tone: 'pause', title: sum.pause.kind === 'suspend' ? 'Dieta sospesa' : 'Dieta bloccata',
+      text: `${fromDate(sum.pause.start)}: ${sum.pause.kind === 'suspend' ? 'nessun obiettivo di kcal' : 'kcal ferme all\'ultimo valore'}, progressione ferma; fine ora prevista ${onDate(sum.end)}.` });
+    else {
+      // Ripresa della progressione nell'ultima settimana.
+      const last = (p.pauses || []).filter(z => z.end && z.end < today).sort((a, b) => b.end.localeCompare(a.end))[0];
+      if (last && daysBetween(last.end, today) <= 7) out.push({ key: `resume|${last.end}`, tone: 'ok', title: 'Progressione ripresa',
+        text: `${fromDate(addDays(last.end, 1))} la dieta è di nuovo attiva; fine prevista ${onDate(sum.end)}.` });
+      // Nuova settimana dietetica (dalla seconda in poi).
+      if (sum.week > 0) {
+        const prevLevel = levelFor(p, sum.week - 1, today), change = (sum.level - prevLevel) * signedDelta(p);
+        const why = p.type === 'maintenance' ? 'mantenimento' : change ? `${change > 0 ? '+' : '−'}${Math.abs(change)} kcal` : sum.capped ? 'nessuna variazione: tetto raggiunto' : 'nessuna variazione dopo la pausa';
+        out.push({ key: `week|${sum.week}`, tone: 'week', title: `Settimana ${sum.weekNumber} iniziata`,
+          text: `${why}. ${p.dayTypes.map(t => `${t.code} ${sum.kcalByType[t.code]}`).join(', ')} kcal.` });
+      }
+    }
+  }
+  const seen = new Set(p.seenReminders || []);
+  return out.filter(r => !seen.has(r.key));
+}

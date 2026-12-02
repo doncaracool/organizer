@@ -12,6 +12,8 @@ export const currentProtocol = list => [...list].sort((a, b) => (b.createdAt || 
 export const listDayTypes = () => db.getAll(T);
 // Assegnazione esplicita della tipologia a un giorno; code null = torna automatica.
 export const setDayType = (date, code) => code ? db.put(T, { date, code }) : db.del(T, date);
+// Toglie le scelte a mano da una data in poi (usato quando si toglie la dieta).
+export async function clearDayTypesFrom(date) { for (const x of (await listDayTypes()).filter(x => x.date >= date)) await db.del(T, x.date); }
 
 export const listSnapshots = () => db.getAll(W);
 // Storico immutabile: salva solo le fotografie che non esistono ancora, mai sovrascrive.

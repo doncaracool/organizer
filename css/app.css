@@ -243,3 +243,21 @@ details.vv[open] summary::after{transform:rotate(90deg)}
 .dietline.st-blocked{box-shadow:inset 0 0 0 1px #d97706}
 .dietline.st-suspended .dtag,.dietline.st-terminated .dtag,.dietline.frozen .dtag{background:var(--ln);color:var(--mu)}
 .dietline.mute{min-height:0;padding:8px 14px}
+/* Dieta: avvisi, storico */
+.rem-card{display:flex;align-items:flex-start;gap:10px;margin:0 0 10px;padding:12px 8px 12px 14px;border-radius:16px;background:var(--sf);border-left:4px solid var(--ac)}
+.rem-card .grow{display:flex;flex-direction:column;gap:2px}
+.rem-card small{color:var(--mu);font-size:13px}
+.rem-card.t-soon,.rem-card.t-pause{border-left-color:#d97706}
+.rem-card.t-end{border-left-color:var(--late)}
+.rem-card .x{flex:none;width:44px;height:44px;margin:-8px -2px -8px 0;border:0;background:none;color:var(--mu);font-size:24px}
+.lnk.dan{color:var(--late)}
+details.hw summary span{display:flex;flex-direction:column}
+details.hw summary small{font-size:13px;font-weight:400;color:var(--mu)}
+details.hw summary .pill{flex:none}
+.hk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin:2px 0 10px;font-size:14px;font-variant-numeric:tabular-nums}
+.hk span{display:flex;justify-content:space-between;gap:6px;padding:6px 10px;border-radius:8px;background:var(--bg)}
+.hk em{font-style:normal;color:var(--mu)}
+.hdays{list-style:none;padding:0;margin:0 0 12px;font-size:13px;font-variant-numeric:tabular-nums}
+.hdays li{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:2px 8px;padding:6px 0;border-top:1px solid var(--ln)}
+.hdays li small{grid-column:2/4;color:var(--mu)}
+.hdays b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
