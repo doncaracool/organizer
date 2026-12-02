@@ -90,7 +90,7 @@ test('temporanea: giorni facoltativi (vuoto = tutti)', () => {
   const t = tmp({ days: [0, 2] }); // lun e mer
   assert.ok(activeOn(t, '2026-12-28', 0, false)); assert.ok(!activeOn(t, '2026-12-29', 1, false)); assert.ok(activeOn(t, '2026-12-30', 2, false));
 });
-test('orari: inizio obbligatoria, fine facoltativa e dopo l\'inizio', () => {
+test('orari delle Fisse: inizio obbligatoria, fine facoltativa e dopo l\'inizio', () => {
   assert.match(validate(v({ time: '' }))[0], /ora di inizio/);
   assert.match(validate(v({ time: '7:5' }))[0], /non è valida/);
   assert.deepEqual(validate(v({ time: '07:00', endTime: '' })), []);
@@ -121,4 +121,24 @@ test('compatibilità: attività della v20 senza orario né campi nuovi restano v
   assert.equal(timeLabel(old), 'senza orario');
   const oldVac = { ...old, id: 'q', taskId: 'q', plan: 'vacation', days: [], time: '09:00' };
   assert.equal(planFor([oldVac], 'vacation', '2026-12-28', 0).length, 1);
+});
+
+import { startRequired } from '../js/modules/routine/logic.js';
+test('orari di Temporanee e Vacanza: inizio facoltativa, nessun errore senza orario', () => {
+  const vac = v({ plan: 'vacation', days: [], time: '', endTime: '' });
+  assert.deepEqual(validate(vac), []);
+  assert.deepEqual(validate(tmp({ time: '', endTime: '' })), []);
+  assert.ok(startRequired('week')); assert.ok(!startRequired('temp')); assert.ok(!startRequired('vacation'));
+  // con l'ora di inizio, la fine deve restare successiva
+  assert.match(validate(tmp({ time: '18:00', endTime: '17:00' }))[0], /dopo l'ora di inizio/);
+  assert.match(validate({ ...vac, time: '10:00', endTime: '09:59' })[0], /dopo l'ora di inizio/);
+  assert.match(validate(tmp({ time: '9:00' }))[0], /inizio non è valida/);
+  // solo ora di fine: valida, mostrata come "fino alle"
+  assert.deepEqual(validate(tmp({ time: '', endTime: '19:00' })), []);
+  assert.equal(timeLabel(tmp({ time: '', endTime: '19:00' })), 'fino alle 19:00');
+  assert.match(validate(tmp({ time: '', endTime: '25:00' }))[0], /fine non è valida/);
+});
+test('senza orario: in fondo alla giornata, funziona come le altre', () => {
+  const list = [tmp({ id: 'x', time: '' }), tmp({ id: 'y', time: '08:00' }), tmp({ id: 'z', time: '', endTime: '10:00' })];
+  assert.deepEqual(tasksFor(list, '2026-12-29', 1).map(t => t.id), ['y', 'z', 'x']);
 });

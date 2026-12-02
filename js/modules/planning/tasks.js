@@ -1,7 +1,7 @@
 // Scheda "Attività" del Planning: elenco per tipologia e scheda di creazione/modifica.
 // I dati stanno nell'archivio delle attività (modulo dati `routine`): qui solo interfaccia.
 import * as routine from '../routine/repo.js';
-import { TYPES, validate, currentVersions, editPlan, endPlan, endTemp, byTime, daysLabel, timeLabel, tempState } from '../routine/logic.js';
+import { TYPES, startRequired, validate, currentVersions, editPlan, endPlan, endTemp, byTime, daysLabel, timeLabel, tempState } from '../routine/logic.js';
 import { parseKey, WEEKDAYS as WEEKDAYS_LABELS } from '../../core/dates.js';
 import { openSheet, closeSheet, sheetAction, esc } from '../../core/ui.js';
 
@@ -43,7 +43,7 @@ export function taskForm(getState, id, done, type0 = 'week') {
     ${cur ? `<p class="hint">Tipologia: ${typeName(v.plan)}</p>`
       : `<p class="hint">Tipologia</p><div class="chips">${TYPES.map(([k, n]) => `<label class="chip"><input type="radio" name="plan" value="${k}"${k === v.plan ? ' checked' : ''}><span>${n}</span></label>`).join('')}</div>`}
     <label>Titolo<input name="title" value="${esc(v.title)}" autocomplete="off"></label>
-    <div class="two"><label>Ora di inizio<input name="time" type="time" value="${v.time || ''}" required></label>
+    <div class="two"><label><span id="tstart">Ora di inizio</span><input name="time" type="time" value="${v.time || ''}"></label>
       <label>Ora di fine (facoltativa)<input name="endTime" type="time" value="${v.endTime || ''}"></label></div>
     <div data-for="week"><p class="hint">Giorni della settimana <button type="button" class="lnk" id="all">Tutti i giorni</button></p>${chips('day', v.plan === 'week' ? v.days : [])}</div>
     <div data-for="temp"><div class="two"><label>Dal<input name="start" type="date" value="${v.start || s.today}"></label><label>Al<input name="end" type="date" value="${v.end || s.today}"></label></div>
@@ -57,7 +57,10 @@ export function taskForm(getState, id, done, type0 = 'week') {
   const plan = () => cur ? cur.plan : q('[name=plan]:checked')?.value;
   const checked = n => [...sh.querySelectorAll(`[name=${n}]:checked`)].map(c => +c.value);
   // Mostra solo i campi della tipologia scelta.
-  const sync = () => sh.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== plan(); });
+  const sync = () => {
+    sh.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== plan(); });
+    q('#tstart').textContent = startRequired(plan()) ? 'Ora di inizio' : 'Ora di inizio (facoltativa)';
+  };
   sh.querySelectorAll('[name=plan]').forEach(r => { r.onchange = sync; });
   sync();
   q('#all').addEventListener('click', () => sh.querySelectorAll('[name=day]').forEach(c => { c.checked = true; }));

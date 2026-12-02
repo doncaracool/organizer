@@ -3,7 +3,8 @@
 // - 'temp'     Temporanea: dal giorno `start` al giorno `end` inclusi, giorni facoltativi (vuoto = tutti);
 //              si modifica sul posto; compare anche nei giorni di vacanza.
 // - 'vacation' Vacanza: ogni giorno di vacanza; versioni con decorrenza come le fisse.
-// Orari: `time` = ora di inizio (obbligatoria per le attività nuove o modificate), `endTime` facoltativa.
+// Orari: `time` = ora di inizio, obbligatoria solo per le Fisse (facoltativa per Temporanee e Vacanza);
+// `endTime` sempre facoltativa: se c'è anche l'inizio deve venire dopo, da sola vale come "fino alle".
 // I record precedenti senza orario o senza `endTime` restano validi: compaiono in fondo, "senza orario".
 // Le date sono chiavi locali 'YYYY-MM-DD' (core/dates.js): si confrontano come stringhe, mai via UTC.
 import { WEEKDAYS, addDays } from '../../core/dates.js';
@@ -17,7 +18,7 @@ const D = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export function validate(v) {
   const er = [];
   if (!v.title) er.push('Inserisci un titolo.');
-  if (!v.time) er.push('Inserisci l\'ora di inizio.');
+  if (!v.time) { if (v.plan === 'week') er.push('Inserisci l\'ora di inizio.'); }
   else if (!T.test(v.time)) er.push('L\'ora di inizio non è valida (HH:MM).');
   if (v.endTime && !T.test(v.endTime)) er.push('L\'ora di fine non è valida (HH:MM).');
   else if (v.endTime && T.test(v.time || '') && v.endTime <= v.time) er.push('L\'ora di fine deve essere dopo l\'ora di inizio.');
@@ -30,9 +31,10 @@ export function validate(v) {
   return er;
 }
 
-// Ordine nella giornata: per ora di inizio, poi di fine; le attività senza orario in fondo.
+// Ordine nella giornata: per ora di inizio, poi di fine; senza ora di inizio in fondo
+// (prima quelle con un'ora di fine, "fino alle", poi quelle senza alcun orario).
 export const byTime = (a, b) => (a.time || '99:99').localeCompare(b.time || '99:99')
-  || (a.endTime || '').localeCompare(b.endTime || '') || a.order - b.order;
+  || (a.endTime || '99:99').localeCompare(b.endTime || '99:99') || a.order - b.order;
 
 // È in programma il giorno `key` (giorno della settimana `weekday`, 0 = lunedì)? `vac` = giorno di vacanza.
 export function activeOn(v, key, weekday, vac) {
@@ -46,7 +48,9 @@ export const tasksFor = (vs, key, weekday, vac = false) => vs.filter(v => active
 export const planFor = (vs, plan, key, weekday) => vs.filter(v => v.plan === plan && activeOn(v, key, weekday, plan === 'vacation')).sort(byTime);
 
 export const daysLabel = d => d.length === 7 ? 'Ogni giorno' : d.map(i => WEEKDAYS[i]).join(', ');
-export const timeLabel = v => v.time ? `${v.time}${v.endTime ? `–${v.endTime}` : ''}` : 'senza orario';
+export const timeLabel = v => v.time ? `${v.time}${v.endTime ? `–${v.endTime}` : ''}` : v.endTime ? `fino alle ${v.endTime}` : 'senza orario';
+// L'ora di inizio è obbligatoria solo per le attività fisse.
+export const startRequired = plan => plan === 'week';
 export const tempState = (v, today) => v.end < today ? 'conclusa' : v.start > today ? 'programmata' : 'in corso';
 
 // Eliminare una temporanea: se è già iniziata si chiude a ieri (i giorni passati restano nello storico),

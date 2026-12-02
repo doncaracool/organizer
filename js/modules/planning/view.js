@@ -64,8 +64,8 @@ export async function mount(root) {
       const on = checks.has(checkKey(sel, it.kind, it.id));
       return `<li class="row${on ? ' done' : ''}" data-k="${it.kind}" data-id="${it.id}">
         <button class="chk${on ? ' on' : ''}"${future ? ' disabled' : ''} aria-label="${on ? 'Segna da fare' : 'Segna completata'}: ${esc(it.title)}">${on ? '✓' : ''}</button>
-        ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
-        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : '<small>senza orario</small>') : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div>${it.temp ? '<span class="pill">Temporanea</span>' : ''}</li>`;
+        ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.time && it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
+        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div>${it.temp ? '<span class="pill">Temporanea</span>' : ''}</li>`;
     };
     const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
     const body = total

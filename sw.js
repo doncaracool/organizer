@@ -4,7 +4,7 @@
 // moduli di versioni diverse e bloccare l'app). Una nuova versione si pubblica cambiando CACHE:
 // il browser installa il nuovo service worker, che prende il controllo e la pagina si ricarica una volta.
 // Tieni CACHE allineata a APP_VERSION in js/core/version.js (lo verifica un test).
-const CACHE = 'organizer-v22';
+const CACHE = 'organizer-v23';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/main.js',
   'js/core/backup.js', 'js/core/dates.js', 'js/core/db.js', 'js/core/router.js', 'js/core/ui.js', 'js/core/version.js', 'js/core/versions.js',
   'js/modules/fixed-expenses/index.js', 'js/modules/fixed-expenses/logic.js', 'js/modules/fixed-expenses/repo.js', 'js/modules/fixed-expenses/view.js',
