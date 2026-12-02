@@ -29,7 +29,7 @@ export function dayInfo(parts, ctx, date) {
 // getState() = { protocol, explicit, snapshots, tasks, periods, today }; done = ricarica chi l'ha aperta.
 export function dietDayForm(getState, date, done) {
   const s = getState(), p = s.protocol, d = p ? dietDay(s, date) : null;
-  if (!d) throw new Error('nessuna dieta impostata');
+  if (!d) throw new Error(p ? 'nessuna dieta attiva in questo giorno' : 'nessuna dieta impostata');
   if (d.frozen) throw new Error('questo giorno è in una settimana già conclusa e fotografata: non si modifica');
   const cur = s.explicit.get(date) || '';
   const title = parseKey(date).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });

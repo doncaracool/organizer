@@ -101,16 +101,18 @@ test('sospesa: nessun obiettivo kcal, progressione ferma e fine spostata', () =>
   assert.equal(day(s, '2027-01-25').kcal, 2800); // settimana 3 al livello 2
   assert.equal(effectiveEnd(p, s.today).shiftWeeks, 1);
 });
-test('fine dieta: terminata, kcal ferme all\'ultimo livello; termine manuale', () => {
+test('fine dieta: dopo la fine (o il termine manuale) nessun dato attivo; fino al giorno prima tutto come prima', () => {
   const s = S({ today: '2027-04-10' });
-  assert.equal(day(s, '2027-03-28').status, 'active');
-  assert.deepEqual([day(s, '2027-03-29').status, day(s, '2027-03-29').kcal], ['terminated', 2600 + 1100]);
-  assert.equal(day(s, '2027-05-03').kcal, 3700); // lunedì PESI, ancora al livello 11
+  assert.deepEqual([day(s, '2027-03-28').status, day(s, '2027-03-28').kcal], ['active', 2200 + 1100]); // ultimo giorno, livello 11
+  assert.equal(day(s, '2027-03-29'), null); assert.equal(day(s, '2027-05-03'), null);
+  assert.equal(statusOn(P(), '2027-03-29', s.today), 'terminated');
   const m = terminateFrom(pauseFrom(P(), 'block', '2027-01-27'), '2027-02-03');
   assert.deepEqual(m.pauses, [{ kind: 'block', start: '2027-01-27', end: '2027-02-02' }]);
   const sm = S({ protocol: terminateFrom(P(), '2027-02-03'), today: '2027-02-15' });
-  assert.equal(day(sm, '2027-02-02').status, 'active'); assert.equal(day(sm, '2027-02-03').status, 'terminated');
-  assert.equal(day(sm, '2027-03-01').kcal, day(sm, '2027-02-01').kcal); // nessuna variazione dopo il termine
+  assert.equal(day(sm, '2027-02-02').status, 'active'); assert.equal(day(sm, '2027-02-03'), null);
+  // la settimana del termine si fotografa con i giorni "dopo la fine" senza obiettivo kcal
+  const w = weeksToFreeze(sm).find(x => x.week === 4);
+  assert.deepEqual(w.days.map(d => [d.status, d.kcal == null]).slice(1, 3), [['active', false], ['terminated', true]]);
 });
 test('storico: le settimane concluse si fotografano una volta e non cambiano più', () => {
   const s = S({ today: '2027-01-20' });

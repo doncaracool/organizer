@@ -32,7 +32,7 @@ test('riga del giorno nel Planning: tipologia, kcal, settimana e stato', () => {
   assert.match(dietLine(dayInfo(blocked, ctx(), '2027-01-21')), /bloccata/);
   const susp = parts({ protocol: pauseFrom(P(), 'suspend', '2027-01-20') });
   assert.match(dietLine(dayInfo(susp, ctx(), '2027-01-21')), /Nessun obiettivo/); assert.match(dietLine(dayInfo(susp, ctx(), '2027-01-21')), /sospesa/);
-  assert.match(dietLine(dayInfo(parts(), ctx({ today: '2027-04-10' }), '2027-04-05')), /terminata/);
+  assert.equal(dayInfo(parts(), ctx({ today: '2027-04-10' }), '2027-04-05'), null); // dopo la fine: nessuna riga nel Planning
   assert.match(dietLine(dayInfo(parts(), ctx(), '2027-01-02')), /inizia il/);
   assert.equal(dietLine(null), '');
 });

@@ -4,7 +4,7 @@ import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
 import * as planning from '../planning/repo.js';
 import { DIET_TYPES, STATUS_LABELS, SOURCE_LABELS, VACATION, defaultDayTypes, parseKcal, validateProtocol, dietDay, dietSummary,
-  pauseFrom, resumeFrom, terminateFrom, removeFrom, markSeen, reminders, historyRows, weekTombstone, deletedWeeks, onDate, fromDate } from './logic.js';
+  pauseFrom, resumeFrom, terminateFrom, removeFrom, markSeen, reminders, historyRows, weekTombstone, deletedWeeks, onDate, fromDate, dietPhase, isLive, PHASE_LABELS } from './logic.js';
 import { currentVersions } from '../routine/logic.js';
 import { loadDiet, dietDayForm } from './api.js';
 import { WEEKDAYS, dateKey, addDays, parseKey } from '../../core/dates.js';
@@ -43,9 +43,19 @@ export async function mount(root) {
         <div class="btns"><button class="btn pri" data-config="new">Imposta la dieta</button></div>`;
       return;
     }
-    const empty = `<p class="empty">Nessuna dieta attiva. Le diete precedenti sono nello Storico.</p>
-      <div class="btns"><button class="btn pri" data-config="new">Imposta una nuova dieta</button></div>`;
-    root.innerHTML = `<h1 class="ttl">Dieta</h1>${seg()}${mode === 'history' ? historyHtml(p) : p ? todayHtml(p) : empty}`;
+    // Oggi segue la dieta solo se è davvero in uso (corrente o programmata): tolta, terminata o già conclusa → nessuna dieta attiva.
+    root.innerHTML = `<h1 class="ttl">Dieta</h1>${seg()}${mode === 'history' ? historyHtml(p) : p && isLive(p, today()) ? todayHtml(p) : noneHtml(p)}`;
+  }
+
+  // Nessuna dieta attiva: eventuale avviso di fine (chiudibile) e una riga sull'ultima dieta, poi "Imposta una nuova dieta".
+  function noneHtml(p) {
+    const ph = p ? dietPhase(p, today()) : null;
+    const last = !p || ph === 'archived' ? '' : ph === 'removed' ? `"${esc(p.name)}" è stata tolta ${onDate(p.removedAt, true)}.`
+      : ph === 'terminated' ? `"${esc(p.name)}" è stata terminata ${onDate(p.terminatedAt, true)}.`
+      : `"${esc(p.name)}" si è conclusa ${onDate(dietSummary({ protocol: p, today: today() }).end, true)}.`;
+    return `${p && ph !== 'archived' ? remindersHtml(p) : ''}<p class="empty">Nessuna dieta attiva.${last ? ` ${last}` : ''} Le settimane passate sono nello Storico.</p>
+      <div class="btns"><button class="btn pri" data-config="new">Imposta una nuova dieta</button></div>
+      ${ph === 'expired' ? '<div class="sheetlinks"><button class="lnk" data-config="edit">Modifica le date di questa dieta</button></div>' : ''}`;
   }
 
   // Avvisi in-app: chiudibili uno per uno (la chiusura si salva nella dieta e quindi anche nel backup).
@@ -54,19 +64,14 @@ export async function mount(root) {
       <button class="x" data-seen="${esc(r.key)}" aria-label="Chiudi l'avviso">×</button></div>`).join('');
 
   function todayHtml(p) {
+    // Qui arrivano solo diete in uso (corrente o programmata): vedi render().
     const s = state(), t = s.today, sum = dietSummary(s);
-    if (sum.status === 'removed') {
-      return `${remindersHtml(p)}<section class="dcard"><div class="dhead"><span>${esc(p.name)}</span><span class="pill">${STATUS_LABELS.removed}</span></div>
-          <p class="sub">Dieta tolta ${fromDate(p.removedAt, true).replace('Dal', 'dal').replace('Dall', 'dall')}: da quel giorno non si calcolano né si registrano dati, né qui né nel Planning. Lo storico resta intatto.</p></section>
-        <button class="bulk" data-config="new">Imposta una nuova dieta</button>`;
-    }
-    const now = dietDay(s, t);
+    const now = dietDay(s, t) || { kcal: null, type: '–', source: 'default', tasks: [] }; // es. oggi in una settimana eliminata
     const typeLabel = c => c === VACATION ? 'Vacanza' : c;
     const kindText = DIET_TYPES.find(x => x[0] === p.type)[1];
     const deltaText = p.type === 'maintenance' ? 'mantenimento' : `${sum.delta > 0 ? '+' : '−'}${nf(Math.abs(sum.delta))} kcal a settimana`;
     // Azioni disponibili secondo lo stato di oggi (tutte con conferma).
-    const actions = sum.status === 'terminated' ? '<button class="bulk" data-config="new">Imposta una nuova dieta</button>'
-      : sum.pause ? `<button class="bulk" data-act="resume">Riattiva da oggi <span>${sum.pause.kind === 'suspend' ? 'sospesa' : 'bloccata'} dal ${short(sum.pause.start)}</span></button>`
+    const actions = sum.pause ? `<button class="bulk" data-act="resume">Riattiva da oggi <span>${sum.pause.kind === 'suspend' ? 'sospesa' : 'bloccata'} dal ${short(sum.pause.start)}</span></button>`
       : sum.status === 'active' ? `<div class="dactions"><button class="btn" data-act="block">Blocca</button><button class="btn" data-act="suspend">Sospendi</button><button class="btn dan" data-act="end">Termina</button></div>` : '';
     const next = Array.from({ length: 7 }, (_, i) => dietDay(s, addDays(t, i))).filter(Boolean);
     const row = d => `<li class="row"${d.frozen ? '' : ` data-day="${d.date}" role="button"`}>
@@ -79,7 +84,7 @@ export async function mount(root) {
         <p class="big">${now.kcal == null ? '–' : nf(now.kcal)}<small> kcal oggi</small></p>
         <p class="sub">${typeLabel(now.type)}, ${SOURCE_LABELS[now.source]}${now.tasks.length ? `: ${esc(now.tasks.join(', '))}` : ''}</p>
         <p class="sub">${sum.week >= 0 ? `Settimana ${sum.weekNumber} di ${sum.totalWeeks}, ` : `Inizia ${onDate(p.start, true)}, `}${kindText.toLowerCase()} ${deltaText}${sum.capped ? ' (tetto raggiunto)' : ''}.
-          ${sum.status === 'terminated' ? `Conclusa ${onDate(p.terminatedAt || sum.end, true)}.` : `Fine prevista: ${longDate(sum.end)}`}${sum.shiftWeeks && sum.status !== 'terminated' ? `, spostata di ${sum.shiftWeeks} ${sum.shiftWeeks === 1 ? 'settimana' : 'settimane'}` : ''}${sum.status === 'terminated' ? '' : '.'}</p>
+          Fine prevista: ${longDate(sum.end)}${sum.shiftWeeks ? `, spostata di ${sum.shiftWeeks} ${sum.shiftWeeks === 1 ? 'settimana' : 'settimane'}` : ''}.</p>
       </section>
       ${actions}
       <h3>Prossimi 7 giorni</h3><ul class="list">${next.map(row).join('')}</ul>
@@ -98,14 +103,15 @@ export async function mount(root) {
     const others = protocols.filter(p => p.id !== cur?.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).map(p => p.id);
     const ids = [...new Set([...(cur ? [cur.id] : []), ...others, ...groups.keys()])];
     const t = today();
+    // Stato reale di ogni dieta (dietPhase): "Corrente" solo se è davvero in corso oggi.
+    const phaseOf = p => { const ph = dietPhase(p, t); return ph === 'current' && p.id !== cur?.id ? 'archived' : ph; };
     const head = p => {
       if (!p) return '<p class="sub">Configurazione non più presente: restano solo le settimane fotografate.</p>';
-      const sum = dietSummary({ protocol: p, today: t });
-      // Una dieta non corrente e mai chiusa è stata sostituita da una più recente (o la corrente è stata eliminata).
-      const end = p.removedAt ? `tolta ${onDate(p.removedAt, true)}` : p.terminatedAt ? `terminata ${onDate(p.terminatedAt, true)}`
-        : sum.status === 'terminated' ? `conclusa ${onDate(sum.end, true)}` : p.id !== cur?.id ? 'non più in uso'
-        : `in corso, fine prevista ${onDate(sum.end, true)}`;
-      const shift = p.removedAt ? 0 : sum.shiftWeeks;
+      const sum = dietSummary({ protocol: p, today: t }), ph = phaseOf(p);
+      const end = { removed: () => `tolta ${onDate(p.removedAt, true)}`, terminated: () => `terminata ${onDate(p.terminatedAt, true)}`,
+        expired: () => `conclusa ${onDate(sum.end, true)}`, archived: () => 'non più in uso', upcoming: () => `non ancora iniziata, fine prevista ${onDate(sum.end, true)}`,
+        current: () => `in corso, fine prevista ${onDate(sum.end, true)}` }[ph]();
+      const shift = ['removed', 'terminated', 'archived'].includes(ph) ? 0 : sum.shiftWeeks; // il prolungamento conta solo se la fine è quella effettiva
       return `<p class="sub">${fromDate(p.start, true)}, fine prevista in origine ${onDate(p.plannedEnd, true)}; ${end}${shift ? ` (prolungata di ${shift} ${shift === 1 ? 'settimana' : 'settimane'} per blocchi o sospensioni)` : ''}.</p>`;
     };
     const change = r => r.first ? 'prima settimana' : r.change == null ? 'dopo settimane eliminate'
@@ -123,11 +129,13 @@ export async function mount(root) {
     const body = ids.map(id => {
       const p = protocols.find(x => x.id === id), g = groups.get(id) || [], rows = historyRows(g).reverse(), gone = deletedWeeks(g);
       const name = p?.name || g[0]?.protocolName || 'Dieta precedente';
-      const badge = id === cur?.id ? '<span class="pill ok">Corrente</span>' : '';
-      return `<div class="hhead"><h3>${esc(name)}</h3>${badge}</div>${head(p)}
+      const ph = p ? phaseOf(p) : null, st = ph === 'current' ? dietSummary({ protocol: p, today: t }).status : null;
+      const badge = ph ? `<span class="pill ${{ current: 'ok', upcoming: 'nextp' }[ph] || ''}" data-phase="${ph}">${PHASE_LABELS[ph]}</span>` : '';
+      const badge2 = st === 'blocked' || st === 'suspended' ? `<span class="pill warnp">${STATUS_LABELS[st]}</span>` : '';
+      return `<div class="hhead"><h3>${esc(name)}</h3>${badge}${badge2}</div>${head(p)}
         ${gone ? `<p class="sub">${gone} ${gone === 1 ? 'settimana eliminata' : 'settimane eliminate'} dallo storico.</p>` : ''}
         ${rows.length ? `<div class="vlist">${rows.map(week).join('')}</div>` : '<p class="empty slim">Nessuna settimana conclusa da mostrare.</p>'}
-        <div class="sheetlinks"><button class="lnk dan" data-deldiet="${esc(id)}">Elimina ${id === cur?.id ? 'la dieta corrente' : 'questa dieta'}</button></div>`;
+        <div class="sheetlinks"><button class="lnk dan" data-deldiet="${esc(id)}">Elimina ${ph === 'current' ? 'la dieta corrente' : 'questa dieta'}</button></div>`;
     }).join('');
     return `${body || '<p class="empty">Nessuna dieta nello storico.</p>'}<p class="sub">Le settimane fotografate non cambiano più: né modifiche alla configurazione, né blocchi, né la rimozione della dieta le riscrivono. Si possono solo eliminare.</p>`;
   }
@@ -174,15 +182,16 @@ export async function mount(root) {
     });
   }
   function deleteDietForm(id) {
-    const p = protocols.find(x => x.id === id), cur = protocol()?.id === id;
+    // `latest` = la dieta che Oggi e Planning seguono (se in uso); `cur` = è davvero in uso oggi → serve la spunta.
+    const p = protocols.find(x => x.id === id), latest = protocol()?.id === id, cur = latest && isLive(p, today());
     const weeks = [...snapshots.values()].filter(h => h.protocolId === id && !h.deleted).length;
     const name = p?.name || [...snapshots.values()].find(h => h.protocolId === id)?.protocolName || 'Dieta precedente';
-    const st = cur ? dietSummary(state())?.status : null, live = st && !['terminated', 'removed'].includes(st);
-    const what = cur ? `<p class="hint"><b>È la dieta ${live ? 'attiva' : 'corrente'}.</b> Si eliminano configurazione, ${weeks} ${weeks === 1 ? 'settimana fotografata' : 'settimane fotografate'}
+    const what = cur ? `<p class="hint"><b>È la dieta ${dietPhase(p, today()) === 'upcoming' ? 'in programma' : 'in corso'}.</b> Si eliminano configurazione, ${weeks} ${weeks === 1 ? 'settimana fotografata' : 'settimane fotografate'}
         e tutte le tipologie scelte a mano. Da subito la scheda Dieta e il Planning non mostrano più kcal né tipologie: restano solo gli altri dati dell'app.
         Le diete precedenti restano nello storico ma nessuna torna attiva: potrai impostarne una nuova.</p>
         <label class="sw"><input type="checkbox" id="ok"> Ho capito, elimina la dieta corrente</label>`
-      : `<p class="hint">Si eliminano la configurazione e ${weeks} ${weeks === 1 ? 'settimana fotografata' : 'settimane fotografate'} di questa dieta. La dieta corrente e le altre non cambiano.</p>`;
+      : `<p class="hint">Si eliminano la configurazione e ${weeks} ${weeks === 1 ? 'settimana fotografata' : 'settimane fotografate'} di questa dieta.
+        ${latest ? 'Non è in corso: Oggi e Planning non cambiano; le diete precedenti restano nello storico ma nessuna torna attiva.' : 'La dieta in corso e le altre non cambiano.'}</p>`;
     const sh = openSheet(`<h2>Elimina "${esc(name)}"</h2>${what}
       <p class="hint">L'operazione non si annulla (se serve, ripristina un backup).</p>
       <p class="err" role="alert"></p><div class="btns"><button class="btn dan" id="del">Elimina la dieta</button></div>`);
@@ -258,8 +267,10 @@ export async function mount(root) {
       if (er.length) { q('.err').textContent = er[0]; return; }
       // Nuova dieta: nuovo id (la precedente resta con il suo storico). Modifica: stesso id, stato e pause invariati.
       const fresh = isNew || !base;
-      const live = base && !base.terminatedAt && !(base.removedAt && base.removedAt <= today());
+      const live = base && isLive(base, today());
       if (fresh && live && !confirm('C\'è già una dieta in corso: la nuova la sostituisce. Continuare?')) return;
+      // Fine già passata: la dieta si registra come conclusa (solo storico), non diventa "in corso".
+      if (rec.plannedEnd < today() && !rec.pauses?.length && !confirm('La fine prevista è già passata: la dieta risulterà conclusa e non sarà attiva né qui né nel Planning. Salvare comunque?')) return;
       await repo.saveProtocol(fresh ? { ...rec, id: crypto.randomUUID(), createdAt: new Date().toISOString(), pauses: [], terminatedAt: null, removedAt: null, seenReminders: [] } : rec);
       closeSheet(); await load();
     });

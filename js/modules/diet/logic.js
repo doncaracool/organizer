@@ -148,21 +148,29 @@ export function resolveType(p, date, weekday, vac, explicit, scheduled) {
 // ---- Interfaccia per il Planning (e per la vista Dieta) ----
 // s = { protocol, explicit: Map, tasks, periods, snapshots: Map 'protocolId|settimana' → fotografia, today }
 // Restituisce tipologia, fonte, kcal, settimana dietetica e stato del giorno; null senza dieta.
+// Dati di un giorno per Dieta e Planning. null quando quel giorno la dieta non dà dati attivi:
+// nessuna dieta, settimana eliminata dallo storico, dieta tolta o terminata/conclusa (dopo la fine nessun obiettivo).
+// Le fotografie restano intatte: un giorno fotografato come "terminata" semplicemente non si mostra come attivo.
 export function dietDay(s, date) {
   const p = s.protocol;
   if (!p) return null;
   const w = weekIndex(p, date);
   const snap = w >= 0 ? s.snapshots?.get(`${p.id}|${w}`) : null;
-  // Settimana eliminata dallo storico: quei giorni restano senza dati (nessun ricalcolo).
   if (snap?.deleted) return null;
   const frozen = Array.isArray(snap?.days) ? snap.days.find(d => d.date === date) : null;
-  if (frozen) return { ...frozen, week: w, weekNumber: w + 1, frozen: true };
+  if (frozen) return frozen.status === 'terminated' || frozen.status === 'removed' ? null : { ...frozen, week: w, weekNumber: w + 1, frozen: true };
+  const d = liveDay(s, date);
+  return d && d.status !== 'terminated' ? d : null;
+}
+// Calcolo "dal vivo" (senza fotografie): serve anche a fotografare l'ultima settimana, giorni dopo la fine compresi.
+function liveDay(s, date) {
+  const p = s.protocol, w = weekIndex(p, date);
   const status = statusOn(p, date, s.today);
   if (status === 'removed') return null; // dieta tolta: da quel giorno nessun dato
   const wd = weekdayIndex(date), vac = isVacation(s.periods || [], date);
   const { type, source, tasks } = resolveType(p, date, wd, vac, s.explicit, tasksFor(s.tasks || [], date, wd, vac));
   let kcal = null, level = null;
-  if (status !== 'inactive' && status !== 'suspended') {
+  if (status === 'active' || status === 'blocked') { // non iniziata, sospesa o terminata: nessun obiettivo
     if (type === VACATION) kcal = p.vacationKcal;
     else {
       // Bloccata: kcal ferme al livello della settimana in cui è iniziato il blocco.
@@ -188,6 +196,21 @@ export function dietSummary(s) {
   };
 }
 
+// ---- Fase della dieta (per Oggi e per l'etichetta "Corrente" dello Storico) ----
+// 'current' solo se la dieta è davvero in corso oggi: non tolta, non terminata, non archiviata e non oltre la fine
+// effettiva (che già conta blocchi e sospensioni). Ordine: lo stato "più definitivo" vince.
+export const PHASE_LABELS = { current: 'Corrente', upcoming: 'Programmata', terminated: 'Terminata', expired: 'Conclusa', removed: 'Tolta', archived: 'Non più in uso' };
+export function dietPhase(p, today) {
+  if (!p) return null;
+  if (p.removedAt && p.removedAt <= today) return 'removed';
+  if (p.terminatedAt && p.terminatedAt <= today) return 'terminated';
+  if (today > effectiveEnd(p, today).date) return 'expired';
+  if (p.archived) return 'archived';
+  return today < p.start ? 'upcoming' : 'current';
+}
+// La dieta "in uso" (Oggi e Planning la seguono): corrente o programmata.
+export const isLive = (p, today) => ['current', 'upcoming'].includes(dietPhase(p, today));
+
 // ---- Storico immutabile ----
 // Fotografie delle settimane concluse (fine < oggi) non ancora salvate. Mai ricalcolate dopo.
 export function weeksToFreeze(s) {
@@ -207,7 +230,7 @@ export function weeksToFreeze(s) {
     const to = partial ? addDays(cap, -1) : r.to;
     const days = [];
     for (let d = r.from; d <= to; d = addDays(d, 1)) {
-      const x = dietDay({ ...s, snapshots: null }, d);
+      const x = liveDay(s, d);
       days.push({ date: d, status: x.status, type: x.type, source: x.source, kcal: x.kcal, tasks: x.tasks });
     }
     const level = levelFor(p, w, s.today);
