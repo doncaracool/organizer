@@ -8,10 +8,11 @@ import routine from './modules/routine/index.js';
 import supplements from './modules/supplements/index.js';
 import planning from './modules/planning/index.js';
 import todo from './modules/todo/index.js';
+import diet from './modules/diet/index.js';
 
 // Ordine = ordine delle schede. Un nuovo modulo = una cartella in modules/ + una riga qui.
 // `routine` è un modulo solo dati (nessuna scheda): tiene l'archivio delle attività usate dal Planning.
-const modules = [fixedExpenses, planning, supplements, todo, routine];
+const modules = [fixedExpenses, planning, diet, supplements, todo, routine];
 let show;
 const $ = s => document.querySelector(s);
 const fmt = d => new Date(d).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
