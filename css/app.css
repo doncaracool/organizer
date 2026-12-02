@@ -282,3 +282,10 @@ details.hw .sheetlinks{margin:4px 0 8px}
 .seg .cnt{font-size:12px;font-weight:600;opacity:.75;margin-left:2px}
 .ronote p{margin:4px 0 0;font-size:15px;line-height:1.45;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere}
 .sheet textarea{display:block;width:100%;min-height:88px;margin-top:4px;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--bg);color:var(--tx);font:inherit;resize:vertical}
+/* Note: "Scade oggi" (vista Note e Planning) con risalto; i promemoria di avvicinamento restano normali */
+.row.urgent{box-shadow:inset 4px 0 0 var(--late);background:color-mix(in srgb,var(--late) 8%,transparent)}
+.pill.urg{background:var(--late);color:var(--bg)}
+/* Note in sola lettura: mai troncate (sovrascrive l'ellissi generica di .grow b) */
+.ronote{align-items:flex-start}
+.ronote .grow b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.ronote .chev{align-self:center}

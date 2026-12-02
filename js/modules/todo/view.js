@@ -1,6 +1,6 @@
 import * as repo from './repo.js';
 import { dateKey, addDays } from '../../core/dates.js';
-import { sections, validate, dueLabel, FILTERS, KINDS, REPEATS, EVERY_MAX, kindOf, isNote, repeatLabel, filterItems, counts, setDone } from './logic.js';
+import { sections, validate, dueLabel, FILTERS, KINDS, REPEATS, EVERY_MAX, kindOf, isNote, repeatLabel, filterItems, counts, setDone, dueOn } from './logic.js';
 import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
 
 const changed = () => window.dispatchEvent(new Event('badges'));
@@ -15,11 +15,14 @@ export async function mount(root) {
     const row = i => {
       const late = !i.done && i.due && i.due < t;
       const sub = [i.done ? '' : dueLabel(i.due, t), i.done ? '' : repeatLabel(i), i.note].filter(Boolean).join(' · ');
-      return `<li class="row${i.done ? ' done' : ''}${late ? ' late' : ''}" data-id="${i.id}">
+      // Scade oggi: risalto e pill "Scade oggi" (la data "Oggi" nel sottotitolo diventerebbe un doppione).
+      const urgent = !i.done && dueOn(i, t), sub2 = urgent ? [repeatLabel(i), i.note].filter(Boolean).join(' · ') : sub;
+      return `<li class="row${i.done ? ' done' : ''}${late ? ' late' : ''}${urgent ? ' urgent' : ''}" data-id="${i.id}">
         <button class="chk${i.done ? ' on' : ''}" data-chk="${i.id}" aria-label="${i.done ? 'Segna da fare' : 'Segna fatto'}: ${esc(i.title)}">${i.done ? '✓' : ''}</button>
-        <div class="grow"><b>${esc(i.title)}</b>${sub ? `<small class="wrap">${esc(sub)}</small>` : ''}</div></li>`;
+        <div class="grow"><b>${esc(i.title)}</b>${sub2 ? `<small class="wrap">${esc(sub2)}</small>` : ''}</div>${urgent ? '<span class="pill urg">Scade oggi</span>' : ''}</li>`;
     };
-    // Note in sola lettura: niente spunta, testo intero; un tocco apre la modifica.
+    // Note in sola lettura: niente spunta e testo SEMPRE intero (titolo e testo vanno a capo, a capo dell'utente
+    // conservati: vedi .ronote in app.css); un tocco apre la modifica.
     const card = i => `<li class="row ronote" data-id="${i.id}" role="button"><div class="grow"><b>${esc(i.title)}</b>${i.note ? `<p>${esc(i.note)}</p>` : ''}</div><span class="chev" aria-hidden="true">›</span></li>`;
     const sec = (title, list) => list.length ? `<h3>${title}</h3><ul class="list">${list.map(row).join('')}</ul>` : '';
     const seg = `<div class="seg">${FILTERS.map(([k, n]) => `<button data-filter="${k}" aria-pressed="${k === filter}">${n} <span class="cnt">${c[k]}</span></button>`).join('')}</div>`;

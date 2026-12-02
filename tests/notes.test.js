@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fakeIDB } from './fake-idb.js';
-import { validate, sections, dueCount, kindOf, stepOf, repeatLabel, filterItems, counts, showsOn, notesOn, setDone, doneDay, createdDay } from '../js/modules/todo/logic.js';
+import { validate, sections, dueCount, kindOf, stepOf, repeatLabel, filterItems, counts, showsOn, notesOn, setDone, doneDay, createdDay, dueOn } from '../js/modules/todo/logic.js';
 import { dayDiff, addDays } from '../js/core/dates.js';
 
 const i = (o = {}) => ({ id: 'a', title: 'Rinnovare l\'assicurazione', note: '', due: '', done: false, doneAt: null, order: 1, ...o });
@@ -99,8 +99,9 @@ test('Planning: solo voci spuntabili con scadenza, pronte da mostrare', () => {
     i({ id: 'c' }), i({ id: 'd', kind: 'note', due: T }), i({ id: 'e', due: '2026-12-09' })];
   const out = notesOn(list, T);
   assert.deepEqual(out.map(x => x.id), ['b', 'a']);
-  assert.deepEqual(out[0], { kind: 'note', id: 'b', title: list[1].title, done: false, sub: 'scade oggi' });
-  assert.match(out[1].sub, /^scade sabato 12 dic · ogni giorno · chiamare$/);
+  assert.deepEqual(out[0], { kind: 'note', id: 'b', title: list[1].title, done: false, urgent: true, sub: 'Scade oggi' });
+  assert.match(out[1].sub, /^Promemoria · scade sabato 12 dic · ogni giorno · chiamare$/);
+  assert.equal(out[1].urgent, false);
   assert.deepEqual(notesOn(undefined, T), []);
 });
 
@@ -143,4 +144,48 @@ test('repository e backup: vecchio backup importato senza perdite, nuovi campi n
   assert.equal(kindOf(list.find(x => x.id === 'n1')), 'note');
   assert.equal(sections(list, T).done.some(x => x.id === 'r1'), true);
   await assert.rejects(api.setNoteDone('manca', true, T), /non trovata/);
+});
+
+test('priorità: "Scade oggi" prima dei promemoria, anche con ordine e scadenze diverse', () => {
+  const list = [i({ id: 'p1', due: '2026-12-11', repeat: 'daily', order: 1 }), i({ id: 'p2', due: '2026-12-14', repeat: '2d', order: 2 }),
+    i({ id: 'u1', due: T, repeat: 'weekly', order: 9 }), i({ id: 'u2', due: T, order: 5 })];
+  const out = notesOn(list, T);
+  assert.deepEqual(out.map(x => [x.id, x.urgent]), [['u2', true], ['u1', true], ['p1', false], ['p2', false]]);
+  assert.deepEqual(out.map(x => x.sub.split(' · ')[0]), ['Scade oggi', 'Scade oggi', 'Promemoria', 'Promemoria']);
+  assert.match(out[1].sub, /^Scade oggi · ogni settimana$/);
+  // lo stesso promemoria, il giorno della scadenza, diventa prioritario
+  assert.equal(notesOn([list[0]], '2026-12-11')[0].urgent, true);
+  assert.equal(notesOn([list[0]], '2026-12-10')[0].urgent, false);
+  // completata oggi: resta visibile spuntata, l'evidenza la toglie la vista (it.urgent && !on)
+  assert.equal(notesOn([setDone(list[3], true, T)], T)[0].done, true);
+  assert.equal(dueOn(i({ kind: 'note', due: T }), T), false);
+});
+
+test('viste: risalto "Scade oggi" in Note e Planning, promemoria senza risalto', () => {
+  const note = readFileSync(new URL('../js/modules/todo/view.js', import.meta.url), 'utf8');
+  const plan = readFileSync(new URL('../js/modules/planning/view.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  assert.match(note, /const urgent = !i\.done && dueOn\(i, t\)/);
+  assert.match(note, /urgent \? '<span class="pill urg">Scade oggi<\/span>'/);
+  assert.match(plan, /it\.urgent && !on \? ' urgent'/);
+  assert.match(plan, /it\.urgent && !on \? '<span class="pill urg">Scade oggi<\/span>'/);
+  assert.match(css, /\.row\.urgent\{[^}]*var\(--late\)/); assert.match(css, /\.pill\.urg\{/);
+  assert.doesNotMatch(note + plan, /toISOString\(\)/);
+});
+
+test('Da leggere: testo intero, a capo conservati, nessun troncamento', () => {
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  const view = readFileSync(new URL('../js/modules/todo/view.js', import.meta.url), 'utf8');
+  // la scheda mette titolo e testo interi (nessun taglio in JS)
+  const card = view.split('\n').find(l => l.includes('const card = i =>'));
+  assert.match(card, /<li class="row ronote"/); assert.match(card, /<b>\$\{esc\(i\.title\)\}<\/b>/); assert.match(card, /<p>\$\{esc\(i\.note\)\}<\/p>/);
+  assert.doesNotMatch(view, /\.slice\(0, *\d+\)\s*\+|substring\(|…`/);
+  // CSS: testo con a capo dell'utente e a capo automatico; titolo senza ellissi; nessun limite di righe o altezza
+  const rules = [...css.matchAll(/([^{}]*\.ronote[^{}]*)\{([^}]*)\}/g)].map(m => [m[1].trim(), m[2]]);
+  const p = rules.find(r => r[0] === '.ronote p')[1], b = rules.find(r => r[0] === '.ronote .grow b')[1];
+  assert.match(p, /white-space:pre-wrap/); assert.match(p, /overflow-wrap:anywhere/);
+  assert.match(b, /white-space:normal/); assert.match(b, /overflow:visible/); assert.match(b, /text-overflow:clip/);
+  for (const [, body] of rules) assert.doesNotMatch(body, /line-clamp|max-height|(^|;)height:|ellipsis|nowrap/);
+  // .ronote b vince sulla regola generica (.grow b), che viene prima nel file
+  assert.ok(css.indexOf('.ronote .grow b') > css.indexOf('.grow b,.grow small'));
 });

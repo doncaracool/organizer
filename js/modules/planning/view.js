@@ -73,13 +73,15 @@ export async function mount(root) {
     const open = future ? [] : pendingTasks(cur.p, checks, sel);
     const bulk = open.length > 1 ? `<button class="bulk" data-doneall="1">Segna tutte completate <span>${open.length} attività</span></button>` : '';
     // Righe della giornata: servono solo alla spunta. Le attività mostrano l'orario a sinistra.
+    // Sottotitolo: con la pill "Scade oggi" visibile, il testo non la ripete.
+    const sub = (it, on) => it.urgent && !on ? it.sub.replace(/^Scade oggi( · )?/, '') : it.sub;
     // Voci di Note: spunta = voce completata anche in Note (non usa l'archivio delle spunte del Planning).
     const row = it => {
       const on = it.kind === 'note' ? it.done : checks.has(checkKey(sel, it.kind, it.id));
-      return `<li class="row${on ? ' done' : ''}" data-k="${it.kind}" data-id="${it.id}">
+      return `<li class="row${on ? ' done' : ''}${it.urgent && !on ? ' urgent' : ''}" data-k="${it.kind}" data-id="${it.id}">
         <button class="chk${on ? ' on' : ''}"${future ? ' disabled' : ''} aria-label="${on ? 'Segna da fare' : 'Segna completata'}: ${esc(it.title)}">${on ? '✓' : ''}</button>
         ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.time && it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
-        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div><span class="pills col">${badge(it)}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
+        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : sub(it, on) ? `<small${it.kind === 'note' ? ' class="wrap"' : ''}>${esc(sub(it, on))}</small>` : ''}</div><span class="pills col">${badge(it)}${it.urgent && !on ? '<span class="pill urg">Scade oggi</span>' : ''}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
     };
     const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
     // Note spuntabili con scadenza previste quel giorno (regole nel modulo Note); fuori dal conteggio di avanzamento.

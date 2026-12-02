@@ -86,11 +86,19 @@ export function showsOn(i, date) {
   if (left < 0 || (from && date < from)) return false;
   return n ? left % n === 0 : left === 0;
 }
-// Voci del giorno per il Planning, già pronte da mostrare: scadenza più vicina prima.
+// Scade proprio in quel giorno (data locale): voce prioritaria, non un semplice promemoria.
+export const dueOn = (i, date) => !isNote(i) && i.due === date;
+// Voci del giorno per il Planning, già pronte da mostrare. Prima quelle che scadono quel giorno (urgent: "Scade oggi"),
+// poi i promemoria di avvicinamento (ricorrenza), per scadenza più vicina.
 export function notesOn(items, date) {
-  return (items || []).filter(i => showsOn(i, date)).sort((a, b) => a.due.localeCompare(b.due) || a.order - b.order)
-    .map(i => ({ kind: 'note', id: i.id, title: i.title, done: !!i.done,
-      sub: [i.due === date ? 'scade oggi' : `scade ${parseKey(i.due).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' })}`, repeatLabel(i), i.note].filter(Boolean).join(' · ') }));
+  const longDate = k => parseKey(k).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' });
+  return (items || []).filter(i => showsOn(i, date))
+    .sort((a, b) => dueOn(b, date) - dueOn(a, date) || a.due.localeCompare(b.due) || a.order - b.order)
+    .map(i => {
+      const urgent = dueOn(i, date);
+      return { kind: 'note', id: i.id, title: i.title, done: !!i.done, urgent,
+        sub: [urgent ? 'Scade oggi' : `Promemoria · scade ${longDate(i.due)}`, repeatLabel(i), i.note].filter(Boolean).join(' · ') };
+    });
 }
 // Spunta (da Note o dal Planning): `date` = giorno in cui risulta fatta. Togliere la spunta riapre la voce.
 export const setDone = (i, done, date, now = new Date()) =>
