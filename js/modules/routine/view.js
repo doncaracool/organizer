@@ -1,12 +1,19 @@
 import * as repo from './repo.js';
 import { WEEKDAYS, WEEKDAYS_FULL, dateKey, addDays, weekStart } from '../../core/dates.js';
 import { currentVersions, planFor, editPlan, endPlan, validate, daysLabel, byTime } from './logic.js';
-import { openSheet, closeSheet, esc } from '../../core/ui.js';
+import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
+import { repairVersions } from '../../core/versions.js';
 
 export async function mount(root) {
   let tab = 'week', versions = [];
   const today = () => dateKey(new Date());
-  const load = async () => { versions = await repo.list(); render(); };
+  // Carica e, se serve, ripara versioni aperte duplicate lasciate da doppi tocchi nelle versioni precedenti.
+  const load = async () => {
+    versions = await repo.list();
+    const fix = repairVersions(versions);
+    if (fix.put.length || fix.del.length) { await repo.apply(fix); versions = await repo.list(); }
+    render();
+  };
   const sub = v => v.plan === 'week' ? daysLabel(v.days) + (v.time ? `, ${v.time}` : '') : (v.time || 'senza orario');
   const row = v => `<li class="row" data-edit="${v.id}"><div class="grow"><b>${esc(v.title)}</b><small>${sub(v)}</small></div></li>`;
 
@@ -32,12 +39,13 @@ export async function mount(root) {
       ${body}${tab === 'preview' ? '' : '<button id="add" class="fab" aria-label="Nuova attività">+</button>'}`;
   }
 
-  root.onclick = e => {
-    const t = e.target.closest('[data-seg],[data-edit],#add');
-    if (!t) return;
-    if (t.dataset.seg) { tab = t.dataset.seg; render(); }
-    else form(t.id === 'add' ? undefined : currentVersions(versions).find(v => v.id === t.dataset.edit));
-  };
+  delegate(root, '[data-seg],[data-edit],#add', t => {
+    if (t.dataset.seg) { tab = t.dataset.seg; return render(); }
+    if (t.id === 'add') return form();
+    const cur = currentVersions(versions).find(v => v.id === t.dataset.edit);
+    if (!cur) throw new Error('attività non trovata: ricarica la pagina');
+    form(cur);
+  }, load);
 
   function form(cur) {
     const plan = cur ? cur.plan : tab, v = cur || { title: '', time: '', days: [], active: true };
@@ -51,7 +59,7 @@ export async function mount(root) {
       <p class="err" role="alert"></p>
       <div class="btns"><button class="btn pri" id="save">Salva attività</button>${cur ? '<button class="btn dan" id="del">Elimina</button>' : ''}</div>`);
     const q = s => sh.querySelector(s);
-    q('#save').onclick = async () => {
+    q('#save').onclick = sheetAction(sh, async () => {
       const rec = { id: crypto.randomUUID(), taskId: cur?.taskId || crypto.randomUUID(), order: cur?.order ?? Date.now(), plan,
         title: q('[name=title]').value.trim(), time: q('[name=time]').value,
         days: plan === 'week' ? [...sh.querySelectorAll('[name=day]:checked')].map(c => +c.value) : [],
@@ -59,12 +67,12 @@ export async function mount(root) {
       const er = validate(rec);
       if (er.length) { q('.err').textContent = er[0]; return; }
       await repo.apply(editPlan(cur, rec, today())); closeSheet(); await load();
-    };
+    });
     q('#all')?.addEventListener('click', () => sh.querySelectorAll('[name=day]').forEach(c => { c.checked = true; }));
-    q('#del')?.addEventListener('click', async () => {
+    q('#del')?.addEventListener('click', sheetAction(sh, async () => {
       if (!confirm(`Eliminare "${v.title}"? Resta nello storico dei giorni passati.`)) return;
       await repo.apply(endPlan(cur, today())); closeSheet(); await load();
-    });
+    }));
   }
   await load();
 }

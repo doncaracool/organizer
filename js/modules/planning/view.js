@@ -3,7 +3,7 @@ import * as routine from '../routine/repo.js';
 import * as supplements from '../supplements/repo.js';
 import { WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex, monthRange, shiftMonth } from '../../core/dates.js';
 import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation } from './logic.js';
-import { esc, openSheet, closeSheet } from '../../core/ui.js';
+import { esc, openSheet, closeSheet, sheetAction, delegate } from '../../core/ui.js';
 
 const fmt = (k, o) => parseKey(k).toLocaleDateString('it-IT', o);
 function weekLabel(ws) {
@@ -82,36 +82,32 @@ export async function mount(root) {
       <div class="btns"><button class="btn" id="add">Aggiungi periodo</button></div>
       ${list.length ? `<h3>Periodi</h3><ul class="list">${list.map(p => `<li class="row"><div class="grow"><b>${p.end ? `${d(p.start)} – ${d(p.end)}` : `Dal ${d(p.start)}`}</b><small>${p.end ? '' : 'senza data di fine, '}${periodState(p, t)}</small></div><button class="lnk" data-del="${p.id}">Elimina</button></li>`).join('')}</ul>` : ''}`);
     const done = async ops => { await repo.applyPeriods(ops); closeSheet(); periods = await repo.listPeriods(); render(); };
-    sh.querySelector('#start')?.addEventListener('click', () => done({ put: [{ id: crypto.randomUUID(), start: t, end: null }] }));
-    sh.querySelector('#stop')?.addEventListener('click', () => done(stopToday(periods, t)));
-    sh.querySelector('#add').onclick = () => {
+    // Ogni pulsante passa da sheetAction: bloccato mentre salva, errori mostrati nella scheda.
+    const on = (el, fn) => el?.addEventListener('click', sheetAction(sh, fn));
+    on(sh.querySelector('#start'), () => done({ put: [{ id: crypto.randomUUID(), start: t, end: null }] }));
+    on(sh.querySelector('#stop'), () => done(stopToday(periods, t)));
+    on(sh.querySelector('#add'), async () => {
       const p = { id: crypto.randomUUID(), start: sh.querySelector('[name=from]').value, end: sh.querySelector('[name=to]').value };
       const er = validatePeriod(p);
       if (!er.length && !p.end) er.push('Scegli la data di fine.');
       if (er.length) { sh.querySelector('.err').textContent = er[0]; return; }
-      done({ put: [p] });
-    };
-    sh.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => { if (confirm('Eliminare questo periodo di vacanza?')) done({ del: [b.dataset.del] }); }; });
+      await done({ put: [p] });
+    });
+    sh.querySelectorAll('[data-del]').forEach(b => on(b, async () => { if (confirm('Eliminare questo periodo di vacanza?')) await done({ del: [b.dataset.del] }); }));
   }
 
-  root.onclick = async e => {
-    if (e.target.closest('#vac')) { vacSheet(); return; }
-    const m = e.target.closest('[data-mode],[data-rnav],#rtoday');
-    if (m) {
-      if (m.dataset.mode) mode = m.dataset.mode; else rep = m.dataset.rnav ? shiftMonth(rep, +m.dataset.rnav) : today().slice(0, 7);
-      render(); return;
-    }
-    const n = e.target.closest('[data-nav],[data-day],#today');
-    if (n) {
-      sel = n.dataset.nav ? addDays(sel, 7 * +n.dataset.nav) : n.dataset.day || today();
-      render(); return;
-    }
-    const li = e.target.closest('[data-id]');
-    if (!li || sel > today()) return;
-    const key = checkKey(sel, li.dataset.k, li.dataset.id), on = !checks.has(key);
-    await repo.setDone({ key, date: sel, kind: li.dataset.k, itemId: li.dataset.id }, on);
+  // Tocchi della vista: un gestore protetto (un'azione alla volta, errori visibili, ricarica in caso di errore).
+  delegate(root, '#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-id]', async el => {
+    const d = el.dataset;
+    if (el.id === 'vac') return vacSheet();
+    if (d.mode) { mode = d.mode; return render(); }
+    if (d.rnav || el.id === 'rtoday') { rep = d.rnav ? shiftMonth(rep, +d.rnav) : today().slice(0, 7); return render(); }
+    if (d.nav || d.day || el.id === 'today') { sel = d.nav ? addDays(sel, 7 * +d.nav) : d.day || today(); return render(); }
+    if (sel > today()) return; // niente spunte nei giorni futuri
+    const key = checkKey(sel, d.k, d.id), on = !checks.has(key);
+    await repo.setDone({ key, date: sel, kind: d.k, itemId: d.id }, on);
     on ? checks.add(key) : checks.delete(key);
     render();
-  };
+  }, load);
   await load();
 }

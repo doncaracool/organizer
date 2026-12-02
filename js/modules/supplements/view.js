@@ -2,13 +2,20 @@ import * as repo from './repo.js';
 import { dateKey } from '../../core/dates.js';
 import { currentVersions, editVersion, endVersion } from '../../core/versions.js';
 import { MOMENTS, validate, groupByMoment, bySlot } from './logic.js';
-import { openSheet, closeSheet, esc } from '../../core/ui.js';
+import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
+import { repairVersions } from '../../core/versions.js';
 
 export async function mount(root) {
   let versions = [];
   const today = () => dateKey(new Date());
   const label = m => MOMENTS.find(x => x[0] === m)?.[1] ?? m;
-  const load = async () => { versions = await repo.list(); render(); };
+  // Carica e, se serve, ripara versioni aperte duplicate lasciate da doppi tocchi nelle versioni precedenti.
+  const load = async () => {
+    versions = await repo.list();
+    const fix = repairVersions(versions);
+    if (fix.put.length || fix.del.length) { await repo.apply(fix); versions = await repo.list(); }
+    render();
+  };
   const row = (v, withMoment) => {
     const sub = [withMoment ? label(v.moment) : '', v.dose].filter(Boolean).join(', ');
     return `<li class="row" data-edit="${v.id}"><div class="grow"><b>${esc(v.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></li>`;
@@ -24,10 +31,12 @@ export async function mount(root) {
       <button id="add" class="fab" aria-label="Nuovo integratore">+</button>`;
   }
 
-  root.onclick = e => {
-    const t = e.target.closest('[data-edit],#add');
-    if (t) form(t.id === 'add' ? undefined : currentVersions(versions).find(v => v.id === t.dataset.edit));
-  };
+  delegate(root, '[data-edit],#add', t => {
+    if (t.id === 'add') return form();
+    const cur = currentVersions(versions).find(v => v.id === t.dataset.edit);
+    if (!cur) throw new Error('integratore non trovato: ricarica la pagina');
+    form(cur);
+  }, load);
 
   function form(cur, preset) {
     const v = cur || { name: '', dose: '', moment: preset || MOMENTS[0][0], active: true };
@@ -49,12 +58,12 @@ export async function mount(root) {
       await repo.apply(editVersion(cur, rec, today())); closeSheet(); await load();
       if (again) form(undefined, rec.moment);
     };
-    q('#save').onclick = () => save(false);
-    q('#more')?.addEventListener('click', () => save(true));
-    q('#del')?.addEventListener('click', async () => {
+    q('#save').onclick = sheetAction(sh, () => save(false));
+    q('#more')?.addEventListener('click', sheetAction(sh, () => save(true)));
+    q('#del')?.addEventListener('click', sheetAction(sh, async () => {
       if (!confirm(`Eliminare "${v.name}"? Resta nello storico dei giorni passati.`)) return;
       await repo.apply(endVersion(cur, today())); closeSheet(); await load();
-    });
+    }));
   }
   await load();
 }

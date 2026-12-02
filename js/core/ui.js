@@ -39,7 +39,22 @@ export function sheetAction(sheet, fn) {
   };
 }
 
-export const errorText = e => `Operazione non riuscita${e?.message ? `: ${e.message}` : ''}. Riprova.`;
+// Delegazione dei tocchi di una vista: UN gestore sul contenitore (il contenuto si ridisegna, il gestore no).
+// Un'azione alla volta: i tocchi ripetuti mentre la precedente lavora vengono ignorati; un errore diventa
+// un avviso visibile e la vista viene ricaricata con `recover`, così l'app resta usabile.
+export function delegate(root, selector, act, recover = async () => {}) {
+  let busy = false;
+  root.onclick = async e => {
+    const el = e.target.closest(selector);
+    if (!el || !root.contains(el) || busy) return;
+    busy = true;
+    try { await act(el, e); }
+    catch (err) { toast(errorText(err)); try { await recover(err); } catch { /* resta l'avviso */ } }
+    finally { busy = false; }
+  };
+}
+
+export const errorText = e => `Operazione non riuscita${e?.message ? `: ${String(e.message).replace(/[.\s]+$/, '')}` : ''}. Riprova.`;
 
 export function toast(msg) {
   const t = document.createElement('div');

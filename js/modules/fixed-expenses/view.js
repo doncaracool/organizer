@@ -1,6 +1,6 @@
 import * as repo from './repo.js';
 import { CATEGORIES, CADENCES, monthKey, addMonths, monthView, validate, parseEuro, formatEuro, percentShares, endingSoon, groupByCategory, isFutureMonth, canTogglePaid } from './logic.js';
-import { openSheet, closeSheet, sheetAction, toast, errorText, esc } from '../../core/ui.js';
+import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { actualMonth } from './budget.js';
 import { balanceHtml, yearHtml, monthShort } from './budget-view.js';
@@ -118,15 +118,7 @@ export async function mount(root) {
     await repo.setPaidMany(todo.map(i => i.id), month);
     await load();
   }
-  let busy = false; // evita due salvataggi in parallelo per tocchi rapidi
-  root.onclick = async e => {
-    const el = e.target.closest(ACTIONS);
-    if (!el || !root.contains(el) || busy) return;
-    busy = true;
-    try { await act(el); }
-    catch (err) { toast(errorText(err)); await load().catch(() => {}); }
-    finally { busy = false; }
-  };
+  delegate(root, ACTIONS, act, load);
 
   function form(ex) {
     const e = ex || { name: '', amount: 0, category: CATEGORIES[0], dueDay: new Date().getDate(), cadence: 1, startMonth: month, endMonth: '', note: '', active: true };

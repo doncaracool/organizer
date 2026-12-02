@@ -1,7 +1,7 @@
 import * as repo from './repo.js';
 import { dateKey, addDays } from '../../core/dates.js';
 import { sections, validate, dueLabel } from './logic.js';
-import { openSheet, closeSheet, esc } from '../../core/ui.js';
+import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
 
 const changed = () => window.dispatchEvent(new Event('badges'));
 
@@ -29,22 +29,24 @@ export async function mount(root) {
       <button id="add" class="fab" aria-label="Nuova voce">+</button>`;
   }
 
-  root.onclick = async e => {
-    const c = e.target.closest('[data-chk]');
-    if (c) {
-      const it = items.find(i => i.id === c.dataset.chk);
-      await repo.save({ ...it, done: !it.done, doneAt: it.done ? null : new Date().toISOString() });
-      await load(); changed(); return;
+  // Un pulsante dentro una riga vince sulla riga (closest trova prima il pulsante).
+  delegate(root, '[data-chk],#clear,[data-id],#add', async el => {
+    if (el.dataset.chk) {
+      const it = items.find(i => i.id === el.dataset.chk);
+      if (!it) throw new Error('voce non trovata: ricarica la pagina');
+      await repo.save({ ...it, done: !it.done, doneAt: it.done ? null : new Date().toISOString() }); // istante, non una data
+      await load(); return changed();
     }
-    if (e.target.closest('#clear')) {
+    if (el.id === 'clear') {
       const ids = items.filter(i => i.done).map(i => i.id);
       if (confirm(`Eliminare le ${ids.length} voci completate?`)) { await repo.removeMany(ids); await load(); changed(); }
       return;
     }
-    const r = e.target.closest('[data-id]');
-    if (r) form(items.find(i => i.id === r.dataset.id));
-    else if (e.target.closest('#add')) form();
-  };
+    if (el.id === 'add') return form();
+    const cur = items.find(i => i.id === el.dataset.id);
+    if (!cur) throw new Error('voce non trovata: ricarica la pagina');
+    form(cur);
+  }, load);
 
   function form(cur, due0) {
     const t = today(), tm = addDays(t, 1), v = cur || { title: '', note: '', due: due0 || '' };
@@ -68,12 +70,12 @@ export async function mount(root) {
       await repo.save(rec); closeSheet(); await load(); changed();
       if (again) form(undefined, rec.due);
     };
-    q('#save').onclick = () => save(false);
-    q('#more')?.addEventListener('click', () => save(true));
-    q('#del')?.addEventListener('click', async () => {
+    q('#save').onclick = sheetAction(sh, () => save(false));
+    q('#more')?.addEventListener('click', sheetAction(sh, () => save(true)));
+    q('#del')?.addEventListener('click', sheetAction(sh, async () => {
       if (!confirm(`Eliminare "${v.title}"?`)) return;
       await repo.remove(cur.id); closeSheet(); await load(); changed();
-    });
+    }));
   }
   await load();
 }
