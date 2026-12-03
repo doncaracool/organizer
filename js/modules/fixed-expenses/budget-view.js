@@ -73,7 +73,7 @@ function accumulationHtml(s) {
 
 // s = { month, expenses, payments, income, buckets, extras, deposits, accMode }
 export function balanceHtml(s) {
-  const m = computeMonth(s, s.month), v = monthView(s.expenses, s.payments, s.month);
+  const m = computeMonth(s, s.month), v = monthView(s.expenses, s.payments, s.month, undefined, { spends: s.spends });
   const cur = monthKey(), isCur = s.month === cur, future = s.month > cur;
   // Consuntivo del mese: scalano solo le spese spuntate "Pagata" e le quote spuntate "Versato".
   const a = actualMonth(s, s.month);

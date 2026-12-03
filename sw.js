@@ -4,10 +4,10 @@
 // moduli di versioni diverse e bloccare l'app). Una nuova versione si pubblica cambiando CACHE:
 // il browser installa il nuovo service worker, che prende il controllo e la pagina si ricarica una volta.
 // Tieni CACHE allineata a APP_VERSION in js/core/version.js (lo verifica un test).
-const CACHE = 'organizer-v35';
+const CACHE = 'organizer-v36';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/main.js',
   'js/core/backup.js', 'js/core/dates.js', 'js/core/db.js', 'js/core/router.js', 'js/core/ui.js', 'js/core/version.js', 'js/core/versions.js',
-  'js/modules/fixed-expenses/index.js', 'js/modules/fixed-expenses/logic.js', 'js/modules/fixed-expenses/repo.js', 'js/modules/fixed-expenses/view.js',
+  'js/modules/fixed-expenses/index.js', 'js/modules/fixed-expenses/logic.js', 'js/modules/fixed-expenses/repo.js', 'js/modules/fixed-expenses/view.js', 'js/modules/fixed-expenses/dynamic-view.js',
   'js/modules/fixed-expenses/budget.js', 'js/modules/fixed-expenses/budget-view.js', 'js/modules/fixed-expenses/budget-forms.js',
   'js/modules/planning/index.js', 'js/modules/planning/logic.js', 'js/modules/planning/repo.js', 'js/modules/planning/view.js', 'js/modules/planning/tasks.js', 'js/modules/planning/diet.js',
   'js/modules/routine/index.js', 'js/modules/routine/logic.js', 'js/modules/routine/repo.js',

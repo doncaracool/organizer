@@ -297,3 +297,38 @@ details.hw .sheetlinks{margin:4px 0 8px}
 .fulltext{align-items:flex-start}
 .fulltext .grow b,.fulltext .grow small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .fulltext .chk,.fulltext .pills,.fulltext .tm,.fulltext .grow{align-self:center}
+/* Spese a budget (a scalare) e accantonamento */
+.row.dyn .dynic{flex:none;width:44px;height:44px;display:grid;place-items:center;font-size:22px;border-radius:50%;background:color-mix(in srgb,var(--ac) 14%,transparent)}
+.row.overb{box-shadow:inset 4px 0 0 var(--late)}
+.prog.over i{background:var(--late)}
+.row .grow .prog{margin:8px 0 2px;height:8px}
+.dynsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 8px}
+.dynsum div{padding:12px 14px;border-radius:14px;background:var(--bg)}
+.dynsum small{display:block;color:var(--mu);font-size:13px}
+.dynsum b{font-size:22px;font-variant-numeric:tabular-nums}
+.dynsum b.neg{color:var(--late)}
+.dynbody .row .lnk{min-height:44px;flex:none}
+/* Planning, giorno: intestazione compatta e blocchi con conteggio (completati compressi in una riga) */
+.dayhd{margin:18px 0 6px;padding:14px 16px 12px;border-radius:20px;background:var(--sf)}
+.dayhd .dhrow{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.dayhd .dayhead{margin:0;min-width:0;overflow-wrap:anywhere}
+.dayhd .dpct{font-size:20px;font-variant-numeric:tabular-nums}
+.dayhd .dpct.ok{color:var(--ac)}
+.dayhd .prog{margin:8px 0 6px;height:8px}
+.dayhd .sub{margin:0}
+.dayhd .dietline{margin:10px 0 0;background:var(--bg)}
+.blk{margin:16px 0 0}
+.blk .bh{display:flex;align-items:center;gap:8px;min-height:44px;margin:0 0 6px;font-size:15px;font-weight:600;color:var(--mu);list-style:none;cursor:pointer}
+.blk .bh::-webkit-details-marker{display:none}
+.blk .bt{flex:1;min-width:0}
+.blk .bc{flex:none;padding:3px 10px;border-radius:999px;font-size:13px;font-variant-numeric:tabular-nums;background:var(--sf);color:var(--tx)}
+.blk .bc.ok{background:color-mix(in srgb,var(--ac) 20%,transparent);color:var(--ac)}
+.blk .bchev{flex:none;transition:transform .15s;font-size:20px;line-height:1}
+details.blk[open] .bchev{transform:rotate(90deg)}
+details.blk.complete:not([open]) .bh{padding:0 14px;border-radius:16px;background:var(--sf)}
+.blk .meal{margin:12px 2px 6px;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mu)}
+.blk .meal:first-of-type{margin-top:2px}
+@media(prefers-reduced-motion:reduce){.blk .bchev{transition:none}}
+/* Spunte: cerchio da 34 px ma area di tocco da 44 px (5 px invisibili per lato) */
+.chk{position:relative}
+.chk::after{content:'';position:absolute;inset:-7px;border-radius:50%}

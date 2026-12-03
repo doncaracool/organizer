@@ -101,7 +101,7 @@ export function balance(income, monthTotal, buckets, extras = []) {
 
 // s = { expenses, income, buckets, extras }
 export function computeMonth(s, mk) {
-  const total = monthView(s.expenses, [], mk).total;
+  const total = monthView(s.expenses, [], mk, undefined, { plan: true }).total; // previsto puro: budget pieni, quote previste
   return { mk, ...balance(incomeFor(s.income, mk), total, bucketsFor(s.buckets, mk), extrasFor(s.extras || [], mk)) };
 }
 export function monthSeries(s, from, to) {
@@ -168,7 +168,7 @@ export function goalStatus(series, deposits, taskId, goal, start, mk) {
 // Il piano (quote, previsto) resta come riferimento; disponibilità e resoconti usano solo ciò che è spuntato.
 // s = { expenses, payments, income, buckets, extras, deposits }
 export function actualMonth(s, mk) {
-  const plan = computeMonth(s, mk), v = monthView(s.expenses, s.payments || [], mk);
+  const plan = computeMonth(s, mk), v = monthView(s.expenses, s.payments || [], mk, undefined, { spends: s.spends });
   const deps = (s.deposits || []).filter(d => d.month === mk), done = new Set(deps.map(d => d.taskId));
   const income = plan.hasIncome ? plan.totalIncome : 0, deposited = sum(deps);
   const sp = plan.hasIncome ? spendableOf(plan) : null;

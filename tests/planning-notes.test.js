@@ -28,16 +28,17 @@ async function mountPlanning(notes, { tasks = true } = {}) {
   try { await (await import('../js/modules/planning/view.js')).mount(root); } finally { globalThis.setInterval = si; }
   tap = async (data) => root.onclick({ target: { closest: () => ({ dataset: data, id: '' }) } });
 }
-const heads = () => [...root.innerHTML.matchAll(/<h3>([^<]+)<\/h3>/g)].map(m => m[1]);
+// Titoli dei blocchi del giorno, nell'ordine in cui compaiono.
+const heads = () => [...root.innerHTML.matchAll(/<span class="bt">([^<]+)<\/span>/g)].map(m => m[1]);
 const note = (o) => ({ id: 'n', title: 'Nota', note: '', done: false, doneAt: null, order: 1, createdOn: addDays(today, -10), ...o });
 
 test('Planning: "Note in scadenza" in cima al giorno, prima di Attività e Integratori', async () => {
   await mountPlanning([note({ id: 'u', title: 'Pagare bollo', due: today }), note({ id: 'p', title: 'Passaporto', due: tomorrow, repeat: 'daily', order: 0 })]);
   const h = heads();
-  assert.ok(h.includes('Attività') && h.includes('Integratori: colazione'), 'il giorno ha anche attività e integratori');
+  assert.ok(h.includes('Attività') && h.includes('Integratori'), 'il giorno ha anche attività e integratori');
   assert.equal(h[0], 'Note in scadenza');
   // dentro la sezione: prima "Scade oggi" (con risalto), poi il promemoria
-  const sec = root.innerHTML.slice(root.innerHTML.indexOf('<h3>Note in scadenza</h3>'), root.innerHTML.indexOf('<h3>Attività</h3>'));
+  const sec = root.innerHTML.slice(root.innerHTML.indexOf('data-blk="notes"'), root.innerHTML.indexOf('data-blk="tasks"'));
   assert.ok(sec.indexOf('Pagare bollo') < sec.indexOf('Passaporto'));
   assert.match(sec, /class="row fulltext urgent" data-k="note" data-id="u"/);
   assert.match(sec, /<span class="pill urg">Scade oggi<\/span>/);
@@ -59,7 +60,7 @@ test('Planning: anche senza Attività (solo Integratori) le note stanno in cima'
   // il caso dello screenshot: giorno con soli integratori + una nota che scade oggi e un promemoria
   await mountPlanning([note({ id: 'u', title: 'Lol', due: today }), note({ id: 'p', title: 'Prenotare visita analisi', due: addDays(today, 9), repeat: 'daily' })], { tasks: false });
   const h = heads();
-  assert.equal(h[0], 'Note in scadenza'); assert.ok(!h.includes('Attività')); assert.ok(h.includes('Integratori: colazione'));
+  assert.equal(h[0], 'Note in scadenza'); assert.ok(!h.includes('Attività')); assert.ok(h.includes('Integratori'));
   assert.ok(root.innerHTML.indexOf('Lol') < root.innerHTML.indexOf('Prenotare visita analisi'));
 });
 
@@ -91,4 +92,47 @@ test('Planning: giorno senza note → nessuna sezione, Attività resta la prima'
   assert.equal(heads()[0], 'Attività');
   assert.ok(!heads().includes('Note in scadenza'));
   assert.equal(weekdayIndex(today) >= 0, true);
+});
+
+// ---- v36: Settimana più ordinata ----
+test('Settimana: intestazione compatta (data, avanzamento, dieta) e blocchi con conteggio', async () => {
+  await mountPlanning([note({ id: 'u', title: 'Pagare bollo', due: today })]);
+  const h = root.innerHTML;
+  assert.match(h, /<section class="dayhd">[\s\S]*<h2 class="dayhead">[\s\S]*class="dpct">0%<\/b>[\s\S]*role="progressbar"[\s\S]*<\/section>/);
+  assert.deepEqual(heads(), ['Note in scadenza', 'Attività', 'Integratori']);
+  assert.deepEqual([...h.matchAll(/<span class="bc[^"]*">([^<]+)<\/span>/g)].map(m => m[1]), ['0/1', '0/1', '0/1']);
+  // integratori in un solo blocco con sottotitolo per pasto
+  assert.equal((h.match(/data-blk="supps"/g) || []).length, 1);
+  assert.match(h, /<h4 class="meal">Colazione<\/h4>/);
+  // Note in scadenza: mai comprimibile
+  assert.match(h, /<section class="blk" data-blk="notes">/);
+});
+
+test('Settimana: blocco completato compresso in una riga, gli altri restano aperti', async () => {
+  await mountPlanning([]);
+  assert.match(root.innerHTML, /<details class="blk" data-blk="tasks" open>/);
+  await tap({ k: 'task', id: 'T1' });                                    // unica attività del giorno → completa
+  const h = root.innerHTML;
+  assert.match(h, /<details class="blk complete" data-blk="tasks">/);   // chiuso (niente "open")
+  assert.match(h, /<span class="bc ok">✓ 1\/1<\/span>/);
+  assert.match(h, /<details class="blk" data-blk="supps" open>/);       // integratori ancora da fare: aperto
+  assert.match(h, /class="dpct">50%<\/b>/);
+  await tap({ k: 'supp', id: 'S1' });
+  assert.match(root.innerHTML, /<details class="blk complete" data-blk="supps">/);
+  assert.match(root.innerHTML, /class="dpct ok">100%<\/b>/);
+  await tap({ k: 'task', id: 'T1' });                                    // tolta la spunta → si riapre
+  assert.match(root.innerHTML, /<details class="blk" data-blk="tasks" open>/);
+});
+
+test('Settimana: giorno futuro senza percentuale e con spunte bloccate; aree tocco da 44 px', async () => {
+  await mountPlanning([note({ id: 'f', title: 'Futura', due: addDays(today, 1) })]);
+  await tap({ day: addDays(today, 1) });
+  const h = root.innerHTML;
+  assert.doesNotMatch(h, /class="dpct/);
+  assert.match(h, /Giorno non ancora arrivato/);
+  assert.ok((h.match(/<button class="chk"[^>]*disabled/g) || []).length >= 3);
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.blk \.bh\{[^}]*min-height:44px/);
+  assert.match(css, /\.chk::after\{content:'';position:absolute;inset:-7px/); // 34 + 2×(7−2 bordo) ≥ 44 px
 });

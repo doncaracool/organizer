@@ -19,6 +19,14 @@ function weekLabel(ws) {
 export async function mount(root) {
   const today = () => dateKey(new Date());
   let sel = today(), tasks = [], supps = [], notes = [], checks = new Set(), periods = [], mode = 'week', rep = today().slice(0, 7);
+  // Blocchi completati che l'utente ha riaperto (giorno|blocco): restano aperti ai ridisegni successivi.
+  const openBlocks = new Set();
+  root.addEventListener?.('toggle', e => {
+    const d = e.target;
+    if (!d.matches?.('details.blk.complete')) return;
+    const k = `${sel}|${d.dataset.blk}`;
+    if (d.open) openBlocks.add(k); else openBlocks.delete(k);
+  }, true); // "toggle" non risale: si ascolta in cattura
   // Carica tutto; ripara eventuali versioni duplicate delle attività lasciate da doppi tocchi nelle versioni precedenti.
   const load = async () => {
     [tasks, supps, checks, periods, notes] = await Promise.all([routine.list(), loadSupplements(), repo.listKeys(), repo.listPeriods(), loadNotes()]);
@@ -84,22 +92,40 @@ export async function mount(root) {
         ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.time && it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
         <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : sub(it, on) ? `<small>${esc(sub(it, on))}</small>` : ''}</div><span class="pills col">${badge(it)}${it.urgent && !on ? `<span class="pill urg">${it.tag}</span>` : ''}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
     };
-    const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
+    // ---- Giorno: blocchi con titolo e conteggio. Un blocco tutto spuntato si comprime in una riga (riapribile con un
+    // tocco, e resta aperto finché si resta su quel giorno); "Note in scadenza" è sempre aperto e sempre in cima.
+    const isOn = it => it.kind === 'note' ? it.done : checks.has(checkKey(sel, it.kind, it.id));
+    const block = (id, title, items, inner) => {
+      const done = items.filter(isOn).length, all = items.length, complete = all > 0 && done === all;
+      const head = `<span class="bt">${title}</span><span class="bc${complete ? ' ok' : ''}">${complete ? '✓ ' : ''}${done}/${all}</span>`;
+      if (id === 'notes') return `<section class="blk" data-blk="notes"><h3 class="bh">${head}</h3>${inner}</section>`;
+      const open = !complete || openBlocks.has(`${sel}|${id}`);
+      return `<details class="blk${complete ? ' complete' : ''}" data-blk="${id}"${open ? ' open' : ''}><summary class="bh">${head}<span class="bchev" aria-hidden="true">›</span></summary>${inner}</details>`;
+    };
+    const list = items => `<ul class="list">${items.map(row).join('')}</ul>`;
     // Note spuntabili con scadenza previste quel giorno (regole nel modulo Note); fuori dal conteggio di avanzamento.
-    const dayNotes = notesOn(notes, sel, t), notesHtml = dayNotes.length ? sec('Note in scadenza', dayNotes) : '';
-    // Le Note in scadenza vanno SEMPRE in cima al giorno (prima di Attività e Integratori): prima erano in fondo e,
-    // con molte attività, finivano fuori schermo su iPhone.
-    const body = total
-      ? notesHtml + (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) + bulk : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('')
-      : notesHtml || `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella sezione Integratori.'}</p>`;
+    const dayNotes = notesOn(notes, sel, t);
+    const suppItems = cur.p.supps.flatMap(g => g.items);
+    const blocks = [
+      dayNotes.length ? block('notes', 'Note in scadenza', dayNotes, list(dayNotes)) : '',
+      cur.p.tasks.length ? block('tasks', cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks, list(cur.p.tasks) + bulk) : '',
+      // Integratori: un solo blocco, con un sottotitolo per pasto.
+      suppItems.length ? block('supps', 'Integratori', suppItems, cur.p.supps.map(g => `<h4 class="meal">${esc(g.moment)}</h4>${list(g.items)}`).join('')) : ''
+    ].join('');
+    const body = blocks || `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella scheda Dieta.'}</p>`;
+    const dpct = total ? Math.floor(cur.pr.done * 100 / total) : 0;
     const summary = future ? 'Giorno non ancora arrivato: potrai spuntare da quel giorno.'
-      : total ? `${cur.pr.done} di ${total} completate` : '';
+      : total ? `${cur.pr.done} di ${total} completate` : 'Nessuna attività o integratore';
+    // Intestazione compatta del giorno: data, avanzamento e dieta in un unico riquadro.
+    const head = `<section class="dayhd"><div class="dhrow"><h2 class="dayhead">${WEEKDAYS_FULL[cur.i]} ${parseKey(sel).getDate()} ${fmt(sel, { month: 'long' })}</h2>
+        ${total && !future ? `<b class="dpct${dpct === 100 ? ' ok' : ''}">${dpct}%</b>` : ''}</div>
+      ${total && !future ? `<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${dpct}"><i style="width:${dpct}%"></i></div>` : ''}
+      <p class="sub">${cur.vac ? 'Modalità vacanza · ' : ''}${summary}</p>${dietLine(dinfo(sel))}</section>`;
     root.innerHTML = `<div class="ttlrow"><h1 class="ttl">Planning</h1><button id="vac" class="vacbtn${vacNow ? ' on' : ''}">${vacNow ? 'Vacanza attiva' : 'Vacanza'}</button></div>
       ${seg()}<div class="mnav"><button data-nav="-1" aria-label="Settimana precedente">‹</button><button id="today" class="cap wk" aria-label="Torna a oggi">${weekLabel(ws)}</button><button data-nav="1" aria-label="Settimana successiva">›</button></div>
       ${progressHtml(wk)}<div class="days">${days.map(d => `<button class="day${d.k === t ? ' today' : ''}${d.vac ? ' vac' : ''}${d.pr.total && d.pr.done === d.pr.total ? ' full' : ''}${d.due ? ' due' : ''}" data-day="${d.k}" aria-pressed="${d.k === sel}" aria-label="${WEEKDAYS_FULL[d.i]} ${+d.k.slice(8)}${d.due ? `, ${d.due === 1 ? '1 nota in scadenza' : `${d.due} note in scadenza`}` : ''}">
         <small>${WEEKDAYS[d.i]}</small><b>${+d.k.slice(8)}</b><small>${d.pr.total ? `${d.pr.done}/${d.pr.total}` : '–'}</small>${dietTag(dinfo(d.k))}</button>`).join('')}</div>
-      <h2 class="dayhead">${WEEKDAYS_FULL[cur.i]} ${parseKey(sel).getDate()} ${fmt(sel, { month: 'long' })}</h2>${dietLine(dinfo(sel))}
-      <p class="sub">${cur.vac ? 'Modalità vacanza. ' : ''}${summary}</p>${body}`;
+      ${head}${body}`;
   }
 
   function vacSheet() {
