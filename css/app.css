@@ -298,7 +298,7 @@ details.hw .sheetlinks{margin:4px 0 8px}
 .fulltext .grow b,.fulltext .grow small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .fulltext .chk,.fulltext .pills,.fulltext .tm,.fulltext .grow{align-self:center}
 /* Spese a budget (a scalare) e accantonamento */
-.row.dyn .dynic{flex:none;width:44px;height:44px;display:grid;place-items:center;font-size:22px;border-radius:50%;background:color-mix(in srgb,var(--ac) 14%,transparent)}
+.row.dyn .dynic{flex:none;width:44px;height:44px;display:grid;place-items:center;font-size:18px;font-weight:700;border-radius:50%;color:var(--c,var(--ac));background:color-mix(in srgb,var(--c,var(--ac)) 16%,transparent)}
 .row.overb{box-shadow:inset 4px 0 0 var(--late)}
 .prog.over i{background:var(--late)}
 .row .grow .prog{margin:8px 0 2px;height:8px}
@@ -332,3 +332,8 @@ details.blk.complete:not([open]) .bh{padding:0 14px;border-radius:16px;backgroun
 /* Spunte: cerchio da 34 px ma area di tocco da 44 px (5 px invisibili per lato) */
 .chk{position:relative}
 .chk::after{content:'';position:absolute;inset:-7px;border-radius:50%}
+
+.dynfacts{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin:4px 0 10px}
+.dynfacts div{min-width:0;padding:10px 14px;border-radius:14px;border:1px solid var(--ln)}
+.dynfacts small{display:block;color:var(--mu);font-size:13px}
+.dynfacts b{display:block;font-size:17px;overflow-wrap:anywhere}

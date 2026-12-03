@@ -172,3 +172,38 @@ test('vista Spese: tocchi con delegate, schede con sheetAction, niente "Segna tu
   assert.doesNotMatch(d + v, /toISOString\(\)\.slice/);
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /'js\/modules\/fixed-expenses\/dynamic-view\.js'/);
 });
+
+// ---- v37 ----
+test('v37: niente "benzina" nell\'interfaccia; icona neutra col colore della categoria', () => {
+  const v = readFileSync(new URL('../js/modules/fixed-expenses/view.js', import.meta.url), 'utf8');
+  const d = readFileSync(new URL('../js/modules/fixed-expenses/dynamic-view.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(v + d, /⛽|es\. benzina|\(es\. benzina\)|pieno autostrada/i);
+  assert.match(v, /Budget a scalare: l'importo è il tetto del mese/);
+  assert.match(v, /<span class="dynic" style="--c:\$\{hue\(i\.category\)\}" aria-hidden="true">€<\/span>/);
+});
+
+test('v37: scheda a budget con importo da scalare e giorno di riferimento; campi nascosti a budget chiuso', () => {
+  const d = readFileSync(new URL('../js/modules/fixed-expenses/dynamic-view.js', import.meta.url), 'utf8');
+  assert.match(d, /<small>Budget da scalare<\/small><b>\$\{formatEuro\(i\.budget\)\}<\/b>/);
+  assert.match(d, /<small>Giorno di riferimento<\/small><b>\$\{dayTxt\}<\/b>/);
+  assert.match(d, /new Date\(\+y, \+m - 1, i\.day\)/);                  // data locale, mai toISOString
+  assert.match(d, /!edit \? '' :/);                                       // importo, giorno, nota e "Aggiungi" spariscono
+  assert.match(d, /\$\{edit \? `<button class="lnk dan" data-delsp/);    // anche "Elimina" sulle spese
+  // controlli anche al salvataggio (non solo nell'interfaccia)
+  assert.match(d, /if \(!canEditSpends\(month, getState\(\)\.item\?\.closed\)\) throw new Error\('budget chiuso/);
+  assert.match(d, /if \(!canReopenBudget\(month\)\) throw new Error\('il mese è passato/);
+});
+
+test('v37: budget chiuso non riapribile dal mese successivo; inserimento solo a budget aperto', async () => {
+  const { canReopenBudget, canEditSpends } = await import('../js/modules/fixed-expenses/dynamic-view.js');
+  assert.equal(canReopenBudget('2026-12', '2026-12'), true);             // stesso mese: si riapre
+  assert.equal(canReopenBudget('2026-12', '2027-01'), false);            // dal mese successivo: bloccato
+  assert.equal(canReopenBudget('2026-11', '2026-12'), false);
+  assert.equal(canReopenBudget('2027-01', '2026-12'), true);
+  assert.equal(canReopenBudget('2026-12', '2026-12'), true);
+  assert.deepEqual([canEditSpends('2026-12', false, '2026-12'), canEditSpends('2026-12', true, '2026-12'),
+    canEditSpends('2027-01', false, '2026-12'), canEditSpends('2026-11', false, '2026-12')], [true, false, false, true]);
+  // con l'ora locale reale: il mese corrente è riapribile
+  const { monthKey } = await import('../js/modules/fixed-expenses/logic.js');
+  assert.equal(canReopenBudget(monthKey()), true);
+});

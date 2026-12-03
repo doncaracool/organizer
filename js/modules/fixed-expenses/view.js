@@ -43,11 +43,11 @@ export async function mount(root) {
     const future = isFutureMonth(month);
     const pct = (a, b) => b > 0 ? Math.min(100, Math.round(a * 100 / b)) : 0;
     const bar = (p, cls = '') => `<div class="prog${cls}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><i style="width:${p}%"></i></div>`;
-    // Voce a budget (es. Benzina): niente spunta "pagata"; speso, residuo, barra, sforamento; tocco = scheda delle spese.
+    // Voce a budget: icona neutra col colore della categoria (nessuna icona legata al nome); niente spunta "pagata"; speso, residuo, barra, sforamento; tocco = scheda delle spese.
     const dynRow = i => {
       const txt = i.over ? `Speso ${formatEuro(i.spent)} su ${formatEuro(i.budget)}` : `Speso ${formatEuro(i.spent)} · restano ${formatEuro(i.left)} su ${formatEuro(i.budget)}`;
       return `<li class="row fulltext dyn${i.over ? ' overb' : ''}${i.closed ? ' done' : ''}" data-dyn="${i.id}" role="button">
-        <span class="dynic" aria-hidden="true">⛽</span>
+        <span class="dynic" style="--c:${hue(i.category)}" aria-hidden="true">€</span>
         <div class="grow"><b>${esc(i.name)}</b><small>${txt}${i.closed ? ` · budget chiuso${i.left > 0 ? `, ${formatEuro(i.left)} nello spendibile` : ''}` : ''}</small>${bar(pct(i.spent, i.budget), i.over ? ' over' : '')}</div>
         <span class="amt col"><span>${formatEuro(i.closed ? i.spent : Math.max(i.budget, i.spent))}</span>${i.over ? `<span class="pill urg">Sforato di ${formatEuro(i.over)}</span>` : i.closed ? '<span class="pill ok">Chiuso</span>' : '<span class="pill">A scalare</span>'}</span></li>`;
     };
@@ -163,7 +163,7 @@ export async function mount(root) {
       <div class="two"><label>Cadenza<select name="cadence">${Object.entries(CADENCES).map(([k, n]) => `<option value="${k}"${+k === e.cadence ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         <label>Primo mese<input name="startMonth" type="month" value="${e.startMonth}"></label></div>
       <label>Fine rata (facoltativa)<input name="endMonth" type="month" value="${e.endMonth || ''}"></label>
-      <label class="sw only-monthly"><input name="dynamic" type="checkbox"${e.dynamic ? ' checked' : ''}> Budget a scalare (es. benzina): l'importo è il tetto del mese e inserisci quanto spendi</label>
+      <label class="sw only-monthly"><input name="dynamic" type="checkbox"${e.dynamic ? ' checked' : ''}> Budget a scalare: l'importo è il tetto del mese e inserisci quanto spendi</label>
       <label class="sw only-multi"><input name="setAside" type="checkbox"${e.setAside ? ' checked' : ''}> Metti da parte ogni mese fino al pagamento</label>
       <p class="hint only-multi">Le quote si spuntano nei mesi prima del pagamento; nel mese di pagamento resta solo la differenza.</p>
       <label>Nota<input name="note" value="${esc(e.note)}" autocomplete="off"></label>

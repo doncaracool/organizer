@@ -86,3 +86,5 @@ export function nowMarks(items, isDone, now) {
 }
 // Attività del giorno ancora da spuntare (per "Segna tutte completate").
 export const pendingTasks = (p, checks, key) => p.tasks.filter(i => !checks.has(checkKey(key, i.kind, i.id)));
+// Integratori del giorno non ancora assunti (tutti i pasti), per "Segna tutti assunti".
+export const pendingSupps = (p, checks, key) => p.supps.flatMap(g => g.items).filter(i => !checks.has(checkKey(key, i.kind, i.id)));

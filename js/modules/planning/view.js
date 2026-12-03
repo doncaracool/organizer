@@ -1,7 +1,7 @@
 import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
 import { timeKey, WEEKDAYS, WEEKDAYS_FULL, dateKey, parseKey, addDays, weekStart, weekdayIndex, monthRange, shiftMonth } from '../../core/dates.js';
-import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation, nowMarks, pendingTasks } from './logic.js';
+import { dayPlan, dayProgress, allItems, checkKey, isVacation, periodState, validatePeriod, stopToday, rangeProgress, monthWeeks, motivation, nowMarks, pendingTasks, pendingSupps } from './logic.js';
 import { esc, openSheet, closeSheet, sheetAction, delegate, isSheetOpen } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { tasksHtml, taskForm } from './tasks.js';
@@ -79,7 +79,10 @@ export async function mount(root) {
     const badge = it => marks.current.includes(it.id) ? '<span class="pill now">In corso</span>' : marks.next === it.id ? '<span class="pill nextp">Prossima</span>' : '';
     // "Segna tutte completate": oggi o giorni passati, con almeno 2 attività ancora aperte.
     const open = future ? [] : pendingTasks(cur.p, checks, sel);
-    const bulk = open.length > 1 ? `<button class="bulk" data-doneall="1">Segna tutte completate <span>${open.length} attività</span></button>` : '';
+    const bulk = open.length > 1 ? `<button class="bulk" data-doneall="tasks">Segna tutte completate <span>${open.length} attività</span></button>` : '';
+    // "Segna tutti assunti" sugli integratori: stesse regole (oggi o passati, almeno 2 ancora da assumere).
+    const openS = future ? [] : pendingSupps(cur.p, checks, sel);
+    const bulkS = openS.length > 1 ? `<button class="bulk" data-doneall="supps">Segna tutti assunti <span>${openS.length} integratori</span></button>` : '';
     // Righe della giornata: servono solo alla spunta. Le attività mostrano l'orario a sinistra.
     // Sottotitolo: con la pill "Scade oggi" visibile, il testo non la ripete.
     const sub = (it, on) => it.urgent && !on ? it.sub.replace(/^Scade (oggi|questo giorno)( · )?/, '') : it.sub;
@@ -110,7 +113,7 @@ export async function mount(root) {
       dayNotes.length ? block('notes', 'Note in scadenza', dayNotes, list(dayNotes)) : '',
       cur.p.tasks.length ? block('tasks', cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks, list(cur.p.tasks) + bulk) : '',
       // Integratori: un solo blocco, con un sottotitolo per pasto.
-      suppItems.length ? block('supps', 'Integratori', suppItems, cur.p.supps.map(g => `<h4 class="meal">${esc(g.moment)}</h4>${list(g.items)}`).join('')) : ''
+      suppItems.length ? block('supps', 'Integratori', suppItems, cur.p.supps.map(g => `<h4 class="meal">${esc(g.moment)}</h4>${list(g.items)}`).join('') + bulkS) : ''
     ].join('');
     const body = blocks || `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella scheda Dieta.'}</p>`;
     const dpct = total ? Math.floor(cur.pr.done * 100 / total) : 0;
@@ -157,13 +160,17 @@ export async function mount(root) {
 
   // Tocchi della vista: un gestore protetto (un'azione alla volta, errori visibili, ricarica in caso di errore).
   // Segna completate tutte le attività aperte del giorno selezionato, dopo conferma. Mai nei giorni futuri.
-  async function completeAll() {
+  // what: 'tasks' (attività) | 'supps' (integratori: "Segna tutti assunti").
+  async function completeAll(what = 'tasks') {
     if (sel > today()) return;
     const wd = weekdayIndex(sel), p = dayPlan(tasks, supps, sel, wd, isVacation(periods, sel) ? 'vacation' : 'week');
-    const open = pendingTasks(p, checks, sel);
+    const open = what === 'supps' ? pendingSupps(p, checks, sel) : pendingTasks(p, checks, sel);
     if (!open.length) return;
     const when = sel === today() ? 'di oggi' : `di ${fmt(sel, { weekday: 'long', day: 'numeric', month: 'long' })}`;
-    if (!confirm(`Segnare come completate ${open.length === 1 ? "l'attività rimanente" : `le ${open.length} attività rimanenti`} ${when}?`)) return;
+    const msg = what === 'supps'
+      ? `Segnare come assunti ${open.length === 1 ? "l'integratore rimanente" : `i ${open.length} integratori rimanenti`} ${when}?`
+      : `Segnare come completate ${open.length === 1 ? "l'attività rimanente" : `le ${open.length} attività rimanenti`} ${when}?`;
+    if (!confirm(msg)) return;
     await repo.setDoneMany(open.map(i => ({ key: checkKey(sel, i.kind, i.id), date: sel, kind: i.kind, itemId: i.id })));
     checks = await repo.listKeys();
     render();
@@ -177,7 +184,7 @@ export async function mount(root) {
 
   delegate(root, '[data-doneall],[data-dtype],#vac,[data-mode],[data-rnav],#rtoday,[data-nav],[data-day],#today,[data-task],#addtask,[data-id]', async el => {
     const d = el.dataset;
-    if (d.doneall) return completeAll();
+    if (d.doneall) return completeAll(d.doneall === 'supps' ? 'supps' : 'tasks');
     if (d.dtype) return dietDayForm(() => ({ ...diet, ...dctx() }), d.dtype, load);
     if (el.id === 'vac') return vacSheet();
     if (el.id === 'addtask') return taskForm(tstate, undefined, load);

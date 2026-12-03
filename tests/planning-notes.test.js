@@ -136,3 +136,37 @@ test('Settimana: giorno futuro senza percentuale e con spunte bloccate; aree toc
   assert.match(css, /\.blk \.bh\{[^}]*min-height:44px/);
   assert.match(css, /\.chk::after\{content:'';position:absolute;inset:-7px/); // 34 + 2×(7−2 bordo) ≥ 44 px
 });
+
+test('Settimana: "Segna tutti assunti" sugli integratori (oggi, ≥ 2 da assumere), mai nei giorni futuri', async () => {
+  const supps = await import('../js/modules/supplements/repo.js');
+  await mountPlanning([]);
+  // aggiungo altri due integratori (pranzo e cena) e ridisegno
+  const base = { qty: 1, unit: 'compresse', days: Array(7).fill(true), note: '', active: true, validFrom: addDays(today, -30), validTo: null };
+  await supps.importData({ items: [{ ...base, id: 's1', taskId: 'S1', order: 1, name: 'Magnesio', moment: 'colazione' },
+    { ...base, id: 's2', taskId: 'S2', order: 2, name: 'Omega 3', moment: 'pranzo' }, { ...base, id: 's3', taskId: 'S3', order: 3, name: 'Zinco', moment: 'cena' }] });
+  globalThis.document = { hidden: false };
+  const si = globalThis.setInterval; globalThis.setInterval = () => 0;
+  try { await (await import('../js/modules/planning/view.js')).mount(root); } finally { globalThis.setInterval = si; }
+  assert.match(root.innerHTML, /<button class="bulk" data-doneall="supps">Segna tutti assunti <span>3 integratori<\/span><\/button>/);
+  // il pulsante sta dentro il blocco Integratori
+  const blk = root.innerHTML.slice(root.innerHTML.indexOf('data-blk="supps"'));
+  assert.ok(blk.includes('data-doneall="supps"'));
+  await tap({ k: 'supp', id: 'S2' });
+  assert.match(root.innerHTML, /Segna tutti assunti <span>2 integratori/);
+  globalThis.confirm = () => true;
+  await tap({ doneall: 'supps' });
+  const h = root.innerHTML;
+  assert.doesNotMatch(h, /data-doneall="supps"/);
+  assert.match(h, /<details class="blk complete" data-blk="supps">/);   // blocco completo → compresso
+  assert.match(h, /<span class="bc ok">✓ 3\/3<\/span>/);
+  assert.match(h, /class="dpct">75%<\/b>/);                            // 3 su 4 (l'attività resta da fare)
+  assert.match(h, /data-doneall="tasks"|Attività/);
+  // giorno futuro: nessun pulsante
+  await tap({ day: addDays(today, 1) });
+  assert.doesNotMatch(root.innerHTML, /data-doneall/);
+  // annullato dalla conferma: nulla cambia
+  await tap({ day: today }); await tap({ k: 'supp', id: 'S1' }); await tap({ k: 'supp', id: 'S3' });
+  globalThis.confirm = () => false;
+  await tap({ doneall: 'supps' });
+  assert.match(root.innerHTML, /Segna tutti assunti <span>2 integratori/);
+});
