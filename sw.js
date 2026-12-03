@@ -4,7 +4,7 @@
 // moduli di versioni diverse e bloccare l'app). Una nuova versione si pubblica cambiando CACHE:
 // il browser installa il nuovo service worker, che prende il controllo e la pagina si ricarica una volta.
 // Tieni CACHE allineata a APP_VERSION in js/core/version.js (lo verifica un test).
-const CACHE = 'organizer-v33';
+const CACHE = 'organizer-v35';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/main.js',
   'js/core/backup.js', 'js/core/dates.js', 'js/core/db.js', 'js/core/router.js', 'js/core/ui.js', 'js/core/version.js', 'js/core/versions.js',
   'js/modules/fixed-expenses/index.js', 'js/modules/fixed-expenses/logic.js', 'js/modules/fixed-expenses/repo.js', 'js/modules/fixed-expenses/view.js',
@@ -19,7 +19,10 @@ const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/ma
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
-    .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+    // ?v=<versione>: indirizzo nuovo a ogni versione, così né la cache del browser né quella di GitHub Pages (CDN, fino a
+    // ~10 minuti dopo la pubblicazione) possono restituire un file della versione precedente dentro la cache nuova.
+    // Le richieste della pagina (senza ?v) trovano comunque il file grazie a ignoreSearch.
+    .then(c => c.addAll(FILES.map(f => new Request(`${f}?v=${CACHE}`, { cache: 'reload' }))))
     .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {

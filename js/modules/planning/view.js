@@ -78,16 +78,19 @@ export async function mount(root) {
     // Voci di Note: spunta = voce completata anche in Note (non usa l'archivio delle spunte del Planning).
     const row = it => {
       const on = it.kind === 'note' ? it.done : checks.has(checkKey(sel, it.kind, it.id));
-      return `<li class="row${on ? ' done' : ''}${it.urgent && !on ? ' urgent' : ''}" data-k="${it.kind}" data-id="${it.id}">
+      // fulltext: titolo e sottotitolo vanno a capo, mai tagliati con i puntini (vedi .fulltext in app.css)
+      return `<li class="row fulltext${on ? ' done' : ''}${it.urgent && !on ? ' urgent' : ''}" data-k="${it.kind}" data-id="${it.id}">
         <button class="chk${on ? ' on' : ''}"${future ? ' disabled' : ''} aria-label="${on ? 'Segna da fare' : 'Segna completata'}: ${esc(it.title)}">${on ? '✓' : ''}</button>
         ${it.kind === 'task' ? `<span class="tm${it.time ? '' : ' none'}"><b>${it.time || '–'}</b>${it.time && it.endTime ? `<small>${it.endTime}</small>` : ''}</span>` : ''}
-        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : sub(it, on) ? `<small${it.kind === 'note' ? ' class="wrap"' : ''}>${esc(sub(it, on))}</small>` : ''}</div><span class="pills col">${badge(it)}${it.urgent && !on ? `<span class="pill urg">${it.tag}</span>` : ''}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
+        <div class="grow"><b>${esc(it.title)}</b>${it.kind === 'task' ? (it.time ? '' : `<small>${it.endTime ? `fino alle ${it.endTime}` : 'senza orario'}</small>`) : sub(it, on) ? `<small>${esc(sub(it, on))}</small>` : ''}</div><span class="pills col">${badge(it)}${it.urgent && !on ? `<span class="pill urg">${it.tag}</span>` : ''}${it.temp ? '<span class="pill">Temporanea</span>' : ''}</span></li>`;
     };
     const sec = (title, items) => `<h3>${title}</h3><ul class="list">${items.map(row).join('')}</ul>`;
     // Note spuntabili con scadenza previste quel giorno (regole nel modulo Note); fuori dal conteggio di avanzamento.
     const dayNotes = notesOn(notes, sel, t), notesHtml = dayNotes.length ? sec('Note in scadenza', dayNotes) : '';
+    // Le Note in scadenza vanno SEMPRE in cima al giorno (prima di Attività e Integratori): prima erano in fondo e,
+    // con molte attività, finivano fuori schermo su iPhone.
     const body = total
-      ? (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) + bulk : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('') + notesHtml
+      ? notesHtml + (cur.p.tasks.length ? sec(cur.vac ? 'Piano vacanza' : 'Attività', cur.p.tasks) + bulk : '') + cur.p.supps.map(g => sec(`Integratori: ${g.moment.toLowerCase()}`, g.items)).join('')
       : notesHtml || `<p class="empty">${cur.vac ? 'Il piano vacanza è vuoto. Aggiungi le attività da Attività, tipologia Vacanza.' : 'Niente in programma per questo giorno. Aggiungi attività da Attività e integratori nella sezione Integratori.'}</p>`;
     const summary = future ? 'Giorno non ancora arrivato: potrai spuntare da quel giorno.'
       : total ? `${cur.pr.done} di ${total} completate` : '';

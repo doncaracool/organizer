@@ -17,7 +17,7 @@ export async function mount(root) {
       const sub = [i.done ? '' : dueLabel(i.due, t), i.done ? '' : repeatLabel(i), i.note].filter(Boolean).join(' · ');
       // Scade oggi: risalto e pill "Scade oggi" (la data "Oggi" nel sottotitolo diventerebbe un doppione).
       const urgent = !i.done && dueOn(i, t), sub2 = urgent ? [repeatLabel(i), i.note].filter(Boolean).join(' · ') : sub;
-      return `<li class="row${i.done ? ' done' : ''}${late ? ' late' : ''}${urgent ? ' urgent' : ''}" data-id="${i.id}">
+      return `<li class="row fulltext${i.done ? ' done' : ''}${late ? ' late' : ''}${urgent ? ' urgent' : ''}" data-id="${i.id}">
         <button class="chk${i.done ? ' on' : ''}" data-chk="${i.id}" aria-label="${i.done ? 'Segna da fare' : 'Segna fatto'}: ${esc(i.title)}">${i.done ? '✓' : ''}</button>
         <div class="grow"><b>${esc(i.title)}</b>${sub2 ? `<small class="wrap">${esc(sub2)}</small>` : ''}</div>${urgent ? '<span class="pill urg">Scade oggi</span>' : ''}</li>`;
     };

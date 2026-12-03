@@ -293,3 +293,7 @@ details.hw .sheetlinks{margin:4px 0 8px}
 .day{position:relative}
 .day.due{outline:2px solid var(--late);outline-offset:-2px}
 .day.due::after{content:'';position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--late)}
+/* Voci spuntabili (Note e Planning): testo sempre intero, a capo automatico, nessun puntino né altezza fissa */
+.fulltext{align-items:flex-start}
+.fulltext .grow b,.fulltext .grow small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.fulltext .chk,.fulltext .pills,.fulltext .tm,.fulltext .grow{align-self:center}
