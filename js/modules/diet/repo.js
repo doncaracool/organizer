@@ -15,6 +15,13 @@ export const listDayTypes = () => db.getAll(T);
 // Assegnazione esplicita della tipologia a un giorno; code null = torna automatica.
 export const setDayType = (date, code) => code ? db.put(T, { date, code }) : db.del(T, date);
 // Toglie le scelte a mano da una data in poi (usato quando si toglie la dieta).
+// Codici rinominati (vecchio → nuovo): aggiorna le scelte a mano dei giorni. Le fotografie dello Storico non si toccano
+// (i giorni fotografati leggono la fotografia, non queste scelte).
+export async function renameDayTypeCodes(map) {
+  if (!map?.size) return;
+  const hit = (await listDayTypes()).filter(x => map.has(x.code)).map(x => ({ ...x, code: map.get(x.code) }));
+  if (hit.length) await db.bulkPut(T, hit);
+}
 export async function clearDayTypesFrom(date) { for (const x of (await listDayTypes()).filter(x => x.date >= date)) await db.del(T, x.date); }
 
 export const listSnapshots = () => db.getAll(W);

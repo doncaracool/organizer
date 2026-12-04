@@ -4,10 +4,10 @@ import * as repo from './repo.js';
 import * as routine from '../routine/repo.js';
 import * as planning from '../planning/repo.js';
 import { DIET_TYPES, STATUS_LABELS, SOURCE_LABELS, VACATION, defaultDayTypes, parseKcal, validateProtocol, dietDay, dietSummary,
-  pauseFrom, resumeFrom, terminateFrom, removeFrom, markSeen, reminders, historyRows, weekTombstone, deletedWeeks, onDate, fromDate, dietPhase, isLive, PHASE_LABELS } from './logic.js';
+  pauseFrom, resumeFrom, terminateFrom, removeFrom, markSeen, reminders, historyRows, weekTombstone, deletedWeeks, onDate, fromDate, dietPhase, isLive, PHASE_LABELS, normalizeCode, codeRenames } from './logic.js';
 import { currentVersions } from '../routine/logic.js';
 import { loadDiet, dietDayForm } from './api.js';
-import { WEEKDAYS, dateKey, addDays, parseKey } from '../../core/dates.js';
+import { WEEKDAYS, WEEKDAYS_FULL, dateKey, addDays, parseKey } from '../../core/dates.js';
 import { openSheet, closeSheet, sheetAction, delegate, esc } from '../../core/ui.js';
 import { repairVersions } from '../../core/versions.js';
 import { supplementsHtml, todaySupplementsHtml, supplementForm } from './supplements-view.js';
@@ -226,7 +226,12 @@ export async function mount(root) {
     const p = work || (isNew || !base ? { name: '', type: 'surplus', start: today(), plannedEnd: addDays(today(), 7 * 12 - 1), weekStartDay: 0, delta: 100,
       maxChangeWeeks: null, dayTypes: defaultDayTypes(), pattern: ['PESI', 'COMBAT', 'PESI', 'COMBAT', 'PESI', 'REST', 'REST'], defaultType: 'REST', vacationKcal: null } : structuredClone(base));
     const acts = currentVersions(tasks).filter(v => v.active).sort((a, b) => a.title.localeCompare(b.title));
-    const typeOpts = (sel, empty) => `${empty ? `<option value="">${empty}</option>` : ''}${p.dayTypes.map(x => `<option${x.code === sel ? ' selected' : ''}>${esc(x.code)}</option>`).join('')}`;
+    // Schema settimanale e predefinita puntano alla POSIZIONE della tipologia (value "#i"), non al testo del codice:
+    // rinominando un codice la scelta resta agganciata e le etichette si aggiornano mentre scrivi (vedi refresh).
+    const label = c => c ? esc(c) : '(senza codice)';
+    const opts = (codes, selIdx, empty) => `${empty ? `<option value=""${selIdx < 0 ? ' selected' : ''}>${empty}</option>` : ''}${codes.map((c, i) => `<option value="#${i}"${i === selIdx ? ' selected' : ''}>${label(c)}</option>`).join('')}`;
+    const startCodes = p.dayTypes.map(x => x.code), at = c => startCodes.indexOf(c);
+    const typeOpts = (sel, empty) => opts(startCodes, at(sel), empty);
     const sh = openSheet(`<h2>${isNew ? 'Nuova dieta' : 'Configurazione della dieta'}</h2>
       <label>Nome<input name="name" value="${esc(p.name)}" autocomplete="off"></label>
       <p class="hint">Tipo</p><div class="chips">${DIET_TYPES.map(([k, n]) => `<label class="chip"><input type="radio" name="type" value="${k}"${k === p.type ? ' checked' : ''}><span>${n}</span></label>`).join('')}</div>
@@ -238,9 +243,9 @@ export async function mount(root) {
       ${p.dayTypes.map((x, i) => `<div class="dtype" data-i="${i}"><div class="two"><label>Codice<input name="code${i}" value="${esc(x.code)}" autocomplete="off" autocapitalize="characters"></label>
         <label>Kcal iniziali<input name="kcal${i}" inputmode="numeric" value="${Number.isFinite(x.kcal) ? x.kcal : ''}"></label></div>
         <details><summary>Attività del Planning collegate (${(x.taskIds || []).length})</summary>${acts.length ? acts.map(a => `<label class="sw"><input type="checkbox" name="task${i}" value="${a.taskId}"${(x.taskIds || []).includes(a.taskId) ? ' checked' : ''}> ${esc(a.title)}</label>`).join('') : '<p class="hint">Nessuna attività nel Planning.</p>'}</details>
-        ${p.dayTypes.length > 1 ? `<button type="button" class="lnk" data-rm="${i}">Togli ${esc(x.code)}</button>` : ''}</div>`).join('')}
+        ${p.dayTypes.length > 1 ? `<button type="button" class="lnk" data-rm="${i}">Togli ${label(x.code)}</button>` : ''}</div>`).join('')}
       <button type="button" class="lnk" id="addtype">Aggiungi tipologia</button>
-      <h3>Schema settimanale</h3><div class="pattern">${WEEKDAYS.map((d, i) => `<label>${d}<select name="pat${i}">${typeOpts(p.pattern?.[i], 'Predefinita')}</select></label>`).join('')}</div>
+      <h3>Schema settimanale</h3><div class="pattern">${WEEKDAYS.map((d, i) => `<label><span class="pday">${WEEKDAYS_FULL[i]}</span><select name="pat${i}">${typeOpts(p.pattern?.[i], 'Predefinita')}</select></label>`).join('')}</div>
       <label>Tipologia predefinita<select name="defaultType">${typeOpts(p.defaultType)}</select></label>
       <label>Dieta Vacanza: kcal di ogni giorno di vacanza (facoltativa)<input name="vac" inputmode="numeric" value="${p.vacationKcal ?? ''}"></label>
       <label>Preavviso di fine dieta (giorni prima)<input name="remind" inputmode="numeric" value="${p.reminderDays ?? 7}"></label>
@@ -248,16 +253,29 @@ export async function mount(root) {
       <p class="err" role="alert"></p><div class="btns"><button class="btn pri" id="save">Salva dieta</button></div>`);
     const q = x => sh.querySelector(x), val = n => q(`[name=${n}]`)?.value ?? '';
     const num = (s, parse = parseKcal) => s.trim() === '' ? null : parse(s);
+    const codesNow = () => p.dayTypes.map((_, i) => normalizeCode(val(`code${i}`)));
+    const codeAt = v => /^#\d+$/.test(v) ? codesNow()[+v.slice(1)] ?? '' : '';
     const collect = () => ({ ...p, name: val('name').trim(), type: q('[name=type]:checked')?.value, start: val('start'), plannedEnd: val('plannedEnd'),
       weekStartDay: +val('weekStartDay'), delta: q('[name=type]:checked')?.value === 'maintenance' ? 0 : num(val('delta')) ?? NaN,
       maxChangeWeeks: num(val('cap'), s => /^\d+$/.test(s.trim()) ? +s : NaN),
-      dayTypes: p.dayTypes.map((x, i) => ({ code: val(`code${i}`).trim().toUpperCase(), kcal: num(val(`kcal${i}`)) ?? NaN,
+      dayTypes: p.dayTypes.map((x, i) => ({ code: normalizeCode(val(`code${i}`)), kcal: num(val(`kcal${i}`)) ?? NaN,
         taskIds: [...sh.querySelectorAll(`[name=task${i}]:checked`)].map(c => c.value) })),
-      pattern: WEEKDAYS.map((_, i) => val(`pat${i}`)), defaultType: val('defaultType'), vacationKcal: num(val('vac')),
+      pattern: WEEKDAYS.map((_, i) => codeAt(val(`pat${i}`))), defaultType: codeAt(val('defaultType')), vacationKcal: num(val('vac')),
       reminderDays: num(val('remind'), s => /^\d+$/.test(s.trim()) ? +s : NaN) });
     const sync = () => { const m = q('[name=type]:checked')?.value === 'maintenance'; q('#deltaw').hidden = m; q('#capw').hidden = m; };
     sh.querySelectorAll('[name=type]').forEach(r => { r.onchange = sync; });
     sync();
+    // Codici modificati: aggiorna subito le voci dello schema settimanale, della predefinita e dei "Togli …",
+    // mantenendo la scelta fatta (per posizione).
+    const refresh = () => {
+      const codes = codesNow();
+      sh.querySelectorAll('[name^=pat],[name=defaultType]').forEach(sel => {
+        const v = sel.value, empty = sel.name === 'defaultType' ? '' : 'Predefinita';
+        sel.innerHTML = opts(codes, /^#\d+$/.test(v) ? +v.slice(1) : -1, empty);
+      });
+      sh.querySelectorAll('[data-rm]').forEach(b => { b.textContent = `Togli ${codes[+b.dataset.rm] || '(senza codice)'}`; });
+    };
+    sh.querySelectorAll('[name^=code]').forEach(inp => inp.addEventListener('input', refresh));
     // Aggiungi / togli tipologia: ridisegnano la scheda dalla bozza (nessun salvataggio, quindi niente sheetAction).
     q('#addtype').addEventListener('click', () => { const w = collect(); w.dayTypes.push({ code: '', kcal: NaN, taskIds: [] }); configForm(isNew, w); });
     sh.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
@@ -277,6 +295,8 @@ export async function mount(root) {
       // Fine già passata: la dieta si registra come conclusa (solo storico), non diventa "in corso".
       if (rec.plannedEnd < today() && !rec.pauses?.length && !confirm('La fine prevista è già passata: la dieta risulterà conclusa e non sarà attiva né qui né nel Planning. Salvare comunque?')) return;
       await repo.saveProtocol(fresh ? { ...rec, id: crypto.randomUUID(), createdAt: new Date().toISOString(), pauses: [], terminatedAt: null, removedAt: null, seenReminders: [] } : rec);
+      // Modifica: le scelte a mano dei giorni seguono i codici rinominati (lo Storico fotografato resta com'è).
+      if (!fresh) await repo.renameDayTypeCodes(codeRenames(base.dayTypes, rec.dayTypes));
       closeSheet(); await load();
     });
   }

@@ -30,6 +30,15 @@ export const defaultDayTypes = () => [
 ];
 const D = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const CODE = /^[A-Z0-9][A-Z0-9 _-]{0,15}$/;
+// Codice tipologia come lo scrive l'utente → forma salvata: maiuscole, senza accenti ("più" → "PIU"), spazi compattati.
+export const normalizeCode = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim().replace(/\s+/g, ' ');
+// Codici rinominati in modifica (stessa posizione nell'elenco, codice diverso): vecchio → nuovo.
+// Serve a riportare sul nuovo codice le scelte "a mano" dei giorni non ancora fotografati.
+export function codeRenames(before = [], after = []) {
+  const m = new Map();
+  before.forEach((t, i) => { const n = after[i]?.code; if (t?.code && n && n !== t.code && !after.some(x => x.code === t.code)) m.set(t.code, n); });
+  return m;
+}
 
 export const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 864e5);
 // Kcal da testo: intero; il punto è ammesso solo come separatore delle migliaia ("2.650"), decimali no.
@@ -50,7 +59,8 @@ export function validateProtocol(p) {
   if (p.maxChangeWeeks != null && !intOk(p.maxChangeWeeks, 1)) er.push('Il tetto della variazione è un numero intero di settimane.');
   const codes = (p.dayTypes || []).map(t => t.code);
   if (!codes.length) er.push('Serve almeno una tipologia di giorno.');
-  if (codes.some(c => !CODE.test(c || '') || c === VACATION)) er.push('Codici tipologia: lettere maiuscole o numeri (es. PESI), VACANZA è riservato.');
+  if (codes.some(c => !c)) er.push('Scrivi il codice di ogni tipologia (es. PESI).');
+  else if (codes.some(c => !CODE.test(c) || c === VACATION)) er.push('Codici tipologia: lettere maiuscole o numeri (es. PESI), VACANZA è riservato.');
   if (new Set(codes).size !== codes.length) er.push('Ogni tipologia deve avere un codice diverso.');
   if ((p.dayTypes || []).some(t => !intOk(t.kcal, 1))) er.push('Le kcal di ogni tipologia sono un intero maggiore di zero.');
   if (!codes.includes(p.defaultType)) er.push('Scegli la tipologia predefinita.');
