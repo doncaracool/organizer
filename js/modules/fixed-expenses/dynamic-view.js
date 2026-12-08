@@ -24,7 +24,8 @@ export const canReopenBudget = (mk, cur = monthKey()) => mk >= cur;
 export const canEditSpends = (mk, closed, cur = monthKey()) => !closed && mk <= cur;
 
 // getState() → { month, expenses, spends, item } sempre aggiornato dopo load(); done = ricarica la vista Spese.
-export function dynamicSheet(getState, id, done, editExpense) {
+// La modifica della spesa (nome, budget, giorno…) si fa dalla modalità "Modifica" delle Spese fisse, non da qui.
+export function dynamicSheet(getState, id, done) {
   const sh = openSheet('<div class="dynbody"></div>');
   const body = sh.querySelector('.dynbody');
   const paint = () => {
@@ -55,7 +56,7 @@ export function dynamicSheet(getState, id, done, editExpense) {
       ${i.closed && !reopen ? '<p class="hint">Il mese è passato: il budget resta chiuso e non si può più riaprire.</p>' : ''}
       <p class="hint">${i.closed ? `Budget chiuso: ${i.left > 0 ? `i ${formatEuro(i.left)} non spesi sono nello spendibile previsto del mese.` : 'conta solo lo speso reale.'}`
         : `Finché è aperto il budget resta impegnato. Chiudendolo ${i.left > 0 ? `i ${formatEuro(i.left)} non spesi entrano subito nello spendibile previsto del mese` : 'conta solo lo speso reale'}.`}</p>`}
-      <div class="sheetlinks"><button class="lnk" id="editexp">Modifica la spesa fissa</button></div>`;
+`;
     const q = s => body.querySelector(s);
     q('#addsp')?.addEventListener('click', sheetAction(sh, async () => {
       const x = { id: crypto.randomUUID(), expenseId: id, month, date: q('[name=date]').value, amount: parseEuro(q('[name=amount]').value),
@@ -79,7 +80,6 @@ export function dynamicSheet(getState, id, done, editExpense) {
       if (!canReopenBudget(month)) throw new Error('il mese è passato: il budget non si può più riaprire');
       await repo.closeBudget(id, month, false); await done(); paint();
     }));
-    q('#editexp').addEventListener('click', () => { closeSheet(); editExpense(id); });
   };
   paint();
 }

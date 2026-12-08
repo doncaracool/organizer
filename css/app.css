@@ -341,3 +341,8 @@ details.blk.complete:not([open]) .bh{padding:0 14px;border-radius:16px;backgroun
 .dynfacts div{min-width:0;padding:10px 14px;border-radius:14px;border:1px solid var(--ln)}
 .dynfacts small{display:block;color:var(--mu);font-size:13px}
 .dynfacts b{display:block;font-size:17px;overflow-wrap:anywhere}
+/* Spese fisse: pulsante "Modifica"/"Fine" in fondo e modalità modifica */
+.editbtn{display:block;width:100%;min-height:48px;margin:24px 0 0;border:1px solid var(--ln);border-radius:14px;background:var(--sf);color:var(--ac);font:inherit;font-weight:700;font-size:16px}
+.editbtn.on{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+.editbanner{margin:10px 0 0;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--tx);font-size:14px}
+.editing li.row[data-edit]{outline:2px dashed color-mix(in srgb,var(--ac) 55%,transparent);outline-offset:-2px;cursor:pointer}
